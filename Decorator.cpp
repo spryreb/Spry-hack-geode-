@@ -139,7 +139,7 @@ DecoResult decorate(GJGameLevel* level, Style style) {
     // keep a backup so Undo works
     Mod::get()->setSavedValue<std::string>(backupKey(level), packed);
 
-    std::string compressed = ZipUtils::compressString(raw, false, 11);
+    std::string compressed = ZipUtils::compressString(raw, false, 9, 11);
     level->m_levelString = compressed;
     GameLevelManager::sharedState()->saveLevel(level);
 
