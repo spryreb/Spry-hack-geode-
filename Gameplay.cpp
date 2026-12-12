@@ -33,8 +33,8 @@ static ccColor3B hsv(float h) {
 
 // ================= PlayLayer: frame counter, bot setup, rainbow icons, noclip =================
 class $modify(SpryPlayLayer, PlayLayer) {
-    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
-        if (!PlayLayer::init(level, useReplay, dontCreateObjects)) return false;
+    bool init(GJGameLevel* level, bool dontCreateObjects) {
+        if (!PlayLayer::init(level, dontCreateObjects)) return false;
         s_frame = 1;
         spry::bot::onLevelStart(level);
 
