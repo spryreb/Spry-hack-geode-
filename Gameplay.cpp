@@ -112,7 +112,7 @@ class $modify(SpryPlayer, PlayerObject) {
 
 // ================= Bot: record + replay inputs =================
 class $modify(SpryBase, GJBaseGameLayer) {
-    void processCommands(float dt) {
+    void processCommands(float dt, bool isHalfTick, bool isLastTick) {
         GJBaseGameLayer* self = this;
         GJBaseGameLayer* pl = PlayLayer::get();
         if (self == pl && spry::bot::mode() == spry::bot::Mode::Playing) {
@@ -124,7 +124,7 @@ class $modify(SpryBase, GJBaseGameLayer) {
                 spry::bot::setInjecting(false);
             }
         }
-        GJBaseGameLayer::processCommands(dt);
+        GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
     }
 
     void handleButton(bool down, int button, bool isPlayer1) {
