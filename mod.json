@@ -1,0 +1,15 @@
+{
+	"geode": "6.1.0",
+	"gd": {
+		"win": "2.2091",
+		"android": "2.2091",
+		"mac": "2.2091",
+		"ios": "2.2091"
+	},
+	"id": "spry.spry-hacks",
+	"name": "Spry Hacks",
+	"version": "v1.1.1",
+	"developer": "Spry",
+	"description": "Red-themed hack menu: Hacks (noclip, speedhack), Bot (record and replay), Cosmic (no particles, rainbow icons), Auto Decorate and a Frame Counter.",
+	"tags": ["utility", "editor"]
+}
