@@ -11,7 +11,8 @@ struct IntroItem {
     bool slide;     // true = slide in from the right, false = pop in
 };
 
-static void playSpryIntro(CCScale9Sprite* bg, CCLabelBMFont* title, std::vector<IntroItem> const& items) {
+template <class B>   // B is whatever the popup background type is (NineSlice on newer Geode)
+static void playSpryIntro(B* bg, CCLabelBMFont* title, std::vector<IntroItem> const& items) {
     // panel
     bg->setScale(0.55f);
     bg->setRotation(-9.f);
