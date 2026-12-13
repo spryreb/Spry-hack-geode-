@@ -107,7 +107,7 @@ void clear(int cat) {
 
 int categoryOf(PlayerObject* p) {
     if (!p) return -1;
-    if (p->m_isSpider) return -1;
+    if (p->m_isSpider) return 7;
     if (p->m_isShip) return 1;
     if (p->m_isBird) return 2;
     if (p->m_isBall) return 3;

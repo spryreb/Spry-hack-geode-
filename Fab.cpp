@@ -3,7 +3,8 @@
 #include <algorithm>
 
 namespace {
-    constexpr float FAB_R = 28.f;
+    constexpr float FAB_R = 17.f;          // small round button (was 28)
+    constexpr float HIT_R = FAB_R + 6.f;   // round touch area, a bit bigger than the dot so it is easy to tap
 }
 
 SpryFab* SpryFab::create() {
@@ -31,6 +32,7 @@ bool SpryFab::init() {
 
     m_s = CCLabelBMFont::create("S", "bigFont.fnt");
     m_s->setPosition(CCPoint(FAB_R, FAB_R));
+    m_s->setScale(FAB_R / 28.f);           // keep the S fitting the smaller circle
     icon->addChild(m_s);
 
     auto item = CCMenuItemSpriteExtra::create(icon, nullptr, this, menu_selector(SpryFab::onTap));
@@ -48,7 +50,7 @@ void SpryFab::redraw() {
     m_outer->clear();
     m_outer->drawDot(CCPoint(FAB_R, FAB_R), FAB_R, ccc4f(0.42f, 0.02f, 0.04f, a));
     m_inner->clear();
-    m_inner->drawDot(CCPoint(FAB_R, FAB_R), FAB_R - 3.f, ccc4f(0.86f, 0.10f, 0.13f, a));
+    m_inner->drawDot(CCPoint(FAB_R, FAB_R), FAB_R - 2.f, ccc4f(0.86f, 0.10f, 0.13f, a));
     m_s->setOpacity(static_cast<GLubyte>(255.f * a));
     m_shown = spry::g_fabOpacity;
 }
@@ -82,10 +84,14 @@ void SpryFab::onTap(CCObject*) {
 }
 
 bool SpryFab::ccTouchBegan(CCTouch* t, CCEvent* e) {
+    // round hit test: only touches inside the circle count (the button's own box is square)
+    CCPoint startLoc = t->getLocation();
+    CCPoint local = this->getParent() ? this->getParent()->convertToNodeSpace(startLoc) : startLoc;
+    if (ccpDistance(local, this->getPosition()) > HIT_R) return false;
+
     if (!CCMenu::ccTouchBegan(t, e)) return false;
     m_moved = false;
-    m_startLoc = t->getLocation();
-    CCPoint local = this->getParent() ? this->getParent()->convertToNodeSpace(m_startLoc) : m_startLoc;
+    m_startLoc = startLoc;
     m_grab = this->getPosition() - local;
     return true;
 }

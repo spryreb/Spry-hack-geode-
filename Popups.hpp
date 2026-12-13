@@ -84,8 +84,8 @@ class PlayerCosmeticsPopup : public Popup {
 protected:
     int m_cat = -1;
     bool m_open = false;
-    CCMenuItemSpriteExtra* m_catItems[7] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
-    CCScale9Sprite* m_catBG[7] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    CCMenuItemSpriteExtra* m_catItems[8] = {};   // Icon, Ship, UFO, Ball, Wave, Robot, Swing, Spider
+    CCScale9Sprite* m_catBG[8] = {};
     CCMenuItemSpriteExtra* m_dragItem = nullptr;
     CCMenuItemSpriteExtra* m_removeItem = nullptr;
     CCLabelBMFont* m_status = nullptr;

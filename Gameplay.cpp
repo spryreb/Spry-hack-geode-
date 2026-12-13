@@ -6,6 +6,7 @@
 #include <Geode/modify/CCParticleSystemQuad.hpp>
 #include <algorithm>
 #include <cmath>
+#include <vector>
 #include "Common.hpp"
 #include "Bot.hpp"
 #include "Cosmetics.hpp"
@@ -15,6 +16,18 @@ using namespace geode::prelude;
 static int s_frame = 1;                 // position in the 1..12 frame cycle
 static int s_counts[7] = {0, 0, 0, 0, 0, 0, 0};
 static float s_hue = 0.f;               // rainbow icons
+
+// Stock icon pieces we hid for a custom PNG. We un-hide them at the start of every game update
+// (before the game runs its own logic), and hide them again at the end of the update. That way the
+// game always sees its own visibility state, so modes WITHOUT a custom PNG are never left invisible.
+static std::vector<std::pair<Ref<CCNode>, bool>> s_hidden;
+
+static void restoreStockIcons() {
+    for (auto& entry : s_hidden) {
+        if (entry.first) entry.first->setVisible(entry.second);
+    }
+    s_hidden.clear();
+}
 
 static ccColor3B hsv(float h) {
     h = h - std::floor(h);
@@ -34,41 +47,46 @@ static ccColor3B hsv(float h) {
     return {static_cast<GLubyte>(r * 255), static_cast<GLubyte>(g * 255), static_cast<GLubyte>(b * 255)};
 }
 
-// The frame counter list in the top-left: rows 9-12 / 7-8 / 5-6 / 4 / 3 / 2 / 1,
-// each with a click count, and a circle on every row that dings.
+// The frame counter list in the top-left, like the Jade-counter style: 1 at the top down to 9-12,
+// a colored label on the left, the click count on the right in the same color, and a hollow orange
+// ring around the count of every row that dings.
 static void buildFrameCounter(CCNode* parent) {
     auto win = CCDirector::sharedDirector()->getWinSize();
     auto root = CCNode::create();
     root->setID("frame-counter"_spr);
-    root->setPosition(CCPoint(6.f, win.height - 8.f));
+    root->setPosition(CCPoint(4.f, win.height - 6.f));
+
+    constexpr float ROW_H = 18.f;
+    constexpr float TEXT_SCALE = 0.42f;
+    constexpr float COUNT_X = 66.f;      // right edge of the numbers
 
     int mask = spry::dingMask();
-    for (int idx = 6; idx >= 0; --idx) {
-        float y = -12.f - static_cast<float>(6 - idx) * 21.f;
+    for (int idx = 0; idx < 7; ++idx) {
+        float y = -10.f - static_cast<float>(idx) * ROW_H;
         ccColor3B col = spry::bucketColor(idx);
 
         std::string label = std::string(spry::bucketName(idx)) + ":";
         auto name = CCLabelBMFont::create(label.c_str(), "bigFont.fnt");
         name->setAnchorPoint(CCPoint(0.f, 0.5f));
-        name->setScale(0.5f);
+        name->setScale(TEXT_SCALE);
         name->setColor(col);
-        name->setPosition(CCPoint(16.f, y));
+        name->setPosition(CCPoint(0.f, y));
         root->addChild(name);
 
         auto cnt = CCLabelBMFont::create("0", "bigFont.fnt");
         cnt->setAnchorPoint(CCPoint(1.f, 0.5f));
-        cnt->setScale(0.5f);
+        cnt->setScale(TEXT_SCALE);
         cnt->setColor(col);
-        cnt->setPosition(CCPoint(122.f, y));
+        cnt->setPosition(CCPoint(COUNT_X, y));
         cnt->setTag(100 + idx);
         root->addChild(cnt);
 
-        auto dot = CCDrawNode::create();
-        dot->drawDot(CCPoint(0.f, 0.f), 5.f, ccc4f(col.r / 255.f, col.g / 255.f, col.b / 255.f, 1.f));
-        dot->setPosition(CCPoint(6.f, y));
-        dot->setTag(200 + idx);
-        dot->setVisible(((mask >> idx) & 1) != 0);
-        root->addChild(dot);
+        auto ring = CCDrawNode::create();
+        spry::drawRing(ring, 8.f, 1.6f, spry::dingOrange());
+        ring->setPosition(CCPoint(COUNT_X - 6.f, y));
+        ring->setTag(200 + idx);
+        ring->setVisible(((mask >> idx) & 1) != 0);
+        root->addChild(ring);
     }
     parent->addChild(root, 1000);
 }
@@ -78,6 +96,7 @@ class $modify(SpryPlayLayer, PlayLayer) {
     bool init(GJGameLevel* level, bool dontCreateObjects) {
         if (!PlayLayer::init(level, dontCreateObjects)) return false;
         s_frame = 1;
+        s_hidden.clear();
         std::fill(std::begin(s_counts), std::end(s_counts), 0);
         spry::bot::onLevelStart(level);
 
@@ -140,9 +159,14 @@ class $modify(SpryPlayLayer, PlayLayer) {
                 old->setID(id);
                 m_objectLayer->addChild(old, 1000);
             }
-            // hide the stock icon pieces (the game re-shows them, so do it every frame)
+            // hide ONLY the stock pieces of this player, and remember them so they get restored
             if (auto kids = p->getChildren()) {
-                for (auto k : CCArrayExt<CCNode*>(kids)) k->setVisible(false);
+                for (auto k : CCArrayExt<CCNode*>(kids)) {
+                    if (k->isVisible()) {
+                        s_hidden.push_back({Ref<CCNode>(k), true});
+                        k->setVisible(false);
+                    }
+                }
             }
             auto cs = old->getContentSize();
             float base = spry::cosmetics::targetSize(cat) / std::max(1.f, std::max(cs.width, cs.height));
@@ -198,6 +222,14 @@ class $modify(SpryPlayer, PlayerObject) {
 
 // ================= Bot: record + replay inputs =================
 class $modify(SpryBase, GJBaseGameLayer) {
+    void update(float dt) {
+        // give the game back its real icon visibility before it runs (see s_hidden above)
+        if (static_cast<GJBaseGameLayer*>(this) == static_cast<GJBaseGameLayer*>(PlayLayer::get())) {
+            restoreStockIcons();
+        }
+        GJBaseGameLayer::update(dt);
+    }
+
     void processCommands(float dt, bool isHalfTick, bool isLastTick) {
         GJBaseGameLayer* self = this;
         GJBaseGameLayer* pl = PlayLayer::get();

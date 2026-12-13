@@ -1,6 +1,7 @@
 #pragma once
 #include <Geode/Geode.hpp>
 #include <string>
+#include <cmath>
 
 using namespace geode::prelude;
 
@@ -9,6 +10,18 @@ namespace spry {
     inline constexpr ccColor3B BRIGHT_RED {255, 70, 70};
     inline constexpr ccColor3B PANEL_RED  {120, 15, 15};
     inline constexpr ccColor3B OFF_GRAY   {80, 40, 40};
+
+    // hollow ring (used for the "ding" circles on the frame counter)
+    inline void drawRing(CCDrawNode* n, float radius, float width, ccColor4F color) {
+        constexpr int SEG = 28;
+        CCPoint pts[SEG];
+        for (int i = 0; i < SEG; ++i) {
+            float a = 6.2831853f * static_cast<float>(i) / static_cast<float>(SEG);
+            pts[i] = CCPoint(std::cos(a) * radius, std::sin(a) * radius);
+        }
+        n->drawPolygon(pts, SEG, ccc4f(0.f, 0.f, 0.f, 0.f), width, color);
+    }
+    inline ccColor4F dingOrange() { return ccc4f(1.f, 0.62f, 0.12f, 1.f); }
 
     // ---- cached hack state (read every frame, so no JSON lookups) ----
     inline bool  g_noclip      = false;

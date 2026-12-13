@@ -2,6 +2,110 @@
 #include "Bot.hpp"
 #include "Cosmetics.hpp"
 #include <algorithm>
+#include <vector>
+
+// Menu entry animation (based on your video): the red panel flips in tilted and settles flat,
+// the title fades in, then the buttons come in one by one: left ones pop, right ones slide in from the right.
+struct IntroItem {
+    CCNode* node;
+    bool slide;     // true = slide in from the right, false = pop in
+};
+
+static void playSpryIntro(CCScale9Sprite* bg, CCLabelBMFont* title, std::vector<IntroItem> const& items) {
+    // panel
+    bg->setScale(0.55f);
+    bg->setRotation(-9.f);
+    bg->setSkewX(22.f);
+    bg->setSkewY(-8.f);
+    bg->setOpacity(0);
+    bg->runAction(CCSpawn::create(
+        CCEaseBackOut::create(CCScaleTo::create(0.38f, 1.f)),
+        CCEaseOut::create(CCRotateTo::create(0.38f, 0.f), 2.f),
+        CCEaseOut::create(CCSkewTo::create(0.38f, 0.f, 0.f), 2.f),
+        CCFadeIn::create(0.2f),
+        nullptr));
+
+    // title
+    title->setOpacity(0);
+    title->runAction(CCSequence::create(CCDelayTime::create(0.3f), CCFadeIn::create(0.25f), nullptr));
+
+    // buttons, staggered
+    float t = 0.42f;
+    for (auto const& it : items) {
+        auto n = it.node;
+        if (it.slide) {
+            CCPoint end = n->getPosition();
+            n->setPositionX(end.x + 150.f);
+            n->runAction(CCSequence::create(
+                CCDelayTime::create(t),
+                CCEaseBackOut::create(CCMoveTo::create(0.32f, end)),
+                nullptr));
+        } else {
+            float target = n->getScale();
+            n->setScale(0.f);
+            n->runAction(CCSequence::create(
+                CCDelayTime::create(t),
+                CCEaseBackOut::create(CCScaleTo::create(0.28f, target)),
+                nullptr));
+        }
+        t += 0.07f;
+    }
+}
+
+// Blurry background: grab the scene into a small texture, shrink it again, then stretch it back
+// up with smoothing. A cheap blur with no shaders. Returns nullptr if anything goes wrong.
+static CCSprite* makeBlurredScene() {
+    auto dir = CCDirector::sharedDirector();
+    auto scene = dir->getRunningScene();
+    if (!scene) return nullptr;
+    auto win = dir->getWinSize();
+
+    int w1 = std::max(32, static_cast<int>(win.width / 5.f));
+    int h1 = std::max(18, static_cast<int>(win.height / 5.f));
+    int w2 = std::max(12, w1 / 3);
+    int h2 = std::max(7, h1 / 3);
+
+    // pass 1: draw the whole scene shrunk into a small texture
+    auto rt1 = CCRenderTexture::create(w1, h1);
+    if (!rt1) return nullptr;
+    float sx = scene->getScaleX(), sy = scene->getScaleY();
+    scene->setScaleX(sx * static_cast<float>(w1) / win.width);
+    scene->setScaleY(sy * static_cast<float>(h1) / win.height);
+    rt1->beginWithClear(0.f, 0.f, 0.f, 1.f);
+    scene->visit();
+    rt1->end();
+    scene->setScaleX(sx);
+    scene->setScaleY(sy);
+
+    auto tex1 = rt1->getSprite()->getTexture();
+    tex1->setAntiAliasTexParameters();
+
+    // pass 2: shrink that again
+    auto rt2 = CCRenderTexture::create(w2, h2);
+    if (!rt2) return nullptr;
+    auto tmp = CCSprite::createWithTexture(tex1);
+    tmp->setFlipY(true);
+    tmp->setAnchorPoint(CCPoint(0.f, 0.f));
+    tmp->setPosition(CCPoint(0.f, 0.f));
+    tmp->setScaleX(static_cast<float>(w2) / static_cast<float>(w1));
+    tmp->setScaleY(static_cast<float>(h2) / static_cast<float>(h1));
+    rt2->beginWithClear(0.f, 0.f, 0.f, 1.f);
+    tmp->visit();
+    rt2->end();
+
+    auto tex2 = rt2->getSprite()->getTexture();
+    tex2->setAntiAliasTexParameters();
+
+    // stretch the tiny texture back over the screen: smooth = blurry
+    auto spr = CCSprite::createWithTexture(tex2);
+    if (!spr) return nullptr;
+    spr->setFlipY(true);
+    spr->setAnchorPoint(CCPoint(0.f, 0.f));
+    spr->setPosition(CCPoint(0.f, 0.f));
+    spr->setScaleX(win.width / static_cast<float>(w2));
+    spr->setScaleY(win.height / static_cast<float>(h2));
+    return spr;
+}
 
 // helper: every popup gets the same red look
 template <class T, class U>
@@ -24,6 +128,14 @@ SpryMenu* SpryMenu::create() {
 
 bool SpryMenu::init() {
     if (!Popup::init(290.f, 250.f)) return false;
+    m_noElasticity = true;     // turn off the default pop, we play our own entry animation below
+
+    // blurry background (grabbed now, before this popup is on screen)
+    if (auto blur = makeBlurredScene()) {
+        blur->setOpacity(0);
+        blur->runAction(CCFadeTo::create(0.3f, 255));
+        this->addChild(blur, -10);     // under the popup's own dark tint
+    }
     this->setTitle("Spry Hacks");
     redStyle(m_title, m_bgSprite);
 
@@ -41,6 +153,15 @@ bool SpryMenu::init() {
 
     auto fc = spry::makeRedButton("Frame Counter", 259.f, this, menu_selector(SpryMenu::onFrameCounter));
     m_buttonMenu->addChildAtPosition(fc.item, Anchor::Center, {0.f, -60.f});
+
+    playSpryIntro(m_bgSprite, m_title, {
+        {hacks.item,  false},
+        {cosmic.item, false},
+        {bot.item,    true},
+        {deco.item,   true},
+        {player.item, true},
+        {fc.item,     true},
+    });
 
     return true;
 }
@@ -279,8 +400,7 @@ bool FrameCounterPopup::init() {
         m_buttonMenu->addChildAtPosition(b.item, Anchor::Center, {x, y});
 
         auto dot = CCDrawNode::create();
-        dot->drawDot(CCPoint(0.f, 0.f), 9.5f, ccc4f(0.f, 0.f, 0.f, 1.f));
-        dot->drawDot(CCPoint(0.f, 0.f), 7.5f, ccc4f(1.f, 1.f, 1.f, 1.f));
+        spry::drawRing(dot, 8.f, 2.f, spry::dingOrange());     // same hollow orange ring as the HUD
         dot->setPosition(CCPoint(125.f - 18.f, 16.f));
         dot->setVisible(((mask >> idx) & 1) != 0);
         b.bg->addChild(dot);
@@ -329,7 +449,7 @@ bool PlayerCosmeticsPopup::init() {
         m_catBG[i] = b.bg;
         float x, y;
         if (i < 4) { x = -99.f + 66.f * i; y = 42.f; }
-        else       { x = -66.f + 66.f * (i - 4); y = 6.f; }
+        else       { x = -99.f + 66.f * (i - 4); y = 6.f; }   // 4 + 4 now that Spider is added
         m_buttonMenu->addChildAtPosition(b.item, Anchor::Center, {x, y});
     }
 
