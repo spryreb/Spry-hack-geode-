@@ -8,8 +8,8 @@
 	},
 	"id": "spry.spry-hacks",
 	"name": "Spry Hacks",
-	"version": "v1.1.1",
-	"developer": "Spry",
-	"description": "Red-themed hack menu: Hacks (noclip, speedhack), Bot (record and replay), Cosmic (no particles, rainbow icons), Auto Decorate and a Frame Counter.",
+	"version": "v1.2.0",
+	"developer": "Spryrebyt",
+	"description": "Red-themed hack menu: Hacks (noclip, speedhack), Bot (record and replay), Cosmic, Player Cosmetics (custom PNG icons), Frame Counter, and Auto Decorate that follows your blocks.",
 	"tags": ["utility", "editor"]
 }

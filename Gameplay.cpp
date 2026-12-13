@@ -4,14 +4,17 @@
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/CCScheduler.hpp>
 #include <Geode/modify/CCParticleSystemQuad.hpp>
+#include <algorithm>
 #include <cmath>
 #include "Common.hpp"
 #include "Bot.hpp"
+#include "Cosmetics.hpp"
 
 using namespace geode::prelude;
 
-static int s_frame = 1;     // frame counter cycle 1..10
-static float s_hue = 0.f;   // rainbow icons
+static int s_frame = 1;                 // position in the 1..12 frame cycle
+static int s_counts[7] = {0, 0, 0, 0, 0, 0, 0};
+static float s_hue = 0.f;               // rainbow icons
 
 static ccColor3B hsv(float h) {
     h = h - std::floor(h);
@@ -31,24 +34,56 @@ static ccColor3B hsv(float h) {
     return {static_cast<GLubyte>(r * 255), static_cast<GLubyte>(g * 255), static_cast<GLubyte>(b * 255)};
 }
 
-// ================= PlayLayer: frame counter, bot setup, rainbow icons, noclip =================
+// The frame counter list in the top-left: rows 9-12 / 7-8 / 5-6 / 4 / 3 / 2 / 1,
+// each with a click count, and a circle on every row that dings.
+static void buildFrameCounter(CCNode* parent) {
+    auto win = CCDirector::sharedDirector()->getWinSize();
+    auto root = CCNode::create();
+    root->setID("frame-counter"_spr);
+    root->setPosition(CCPoint(6.f, win.height - 8.f));
+
+    int mask = spry::dingMask();
+    for (int idx = 6; idx >= 0; --idx) {
+        float y = -12.f - static_cast<float>(6 - idx) * 21.f;
+        ccColor3B col = spry::bucketColor(idx);
+
+        std::string label = std::string(spry::bucketName(idx)) + ":";
+        auto name = CCLabelBMFont::create(label.c_str(), "bigFont.fnt");
+        name->setAnchorPoint(CCPoint(0.f, 0.5f));
+        name->setScale(0.5f);
+        name->setColor(col);
+        name->setPosition(CCPoint(16.f, y));
+        root->addChild(name);
+
+        auto cnt = CCLabelBMFont::create("0", "bigFont.fnt");
+        cnt->setAnchorPoint(CCPoint(1.f, 0.5f));
+        cnt->setScale(0.5f);
+        cnt->setColor(col);
+        cnt->setPosition(CCPoint(122.f, y));
+        cnt->setTag(100 + idx);
+        root->addChild(cnt);
+
+        auto dot = CCDrawNode::create();
+        dot->drawDot(CCPoint(0.f, 0.f), 5.f, ccc4f(col.r / 255.f, col.g / 255.f, col.b / 255.f, 1.f));
+        dot->setPosition(CCPoint(6.f, y));
+        dot->setTag(200 + idx);
+        dot->setVisible(((mask >> idx) & 1) != 0);
+        root->addChild(dot);
+    }
+    parent->addChild(root, 1000);
+}
+
+// ================= PlayLayer: frame counter, bot setup, rainbow icons, custom icons, noclip =================
 class $modify(SpryPlayLayer, PlayLayer) {
     bool init(GJGameLevel* level, bool dontCreateObjects) {
         if (!PlayLayer::init(level, dontCreateObjects)) return false;
         s_frame = 1;
+        std::fill(std::begin(s_counts), std::end(s_counts), 0);
         spry::bot::onLevelStart(level);
 
         auto win = CCDirector::sharedDirector()->getWinSize();
 
-        if (spry::frameCounterOn()) {
-            auto label = CCLabelBMFont::create("1", "bigFont.fnt");
-            label->setID("frame-counter"_spr);
-            label->setAnchorPoint({0.f, 1.f});
-            label->setPosition({8.f, win.height - 8.f});
-            label->setScale(0.7f);
-            label->setColor(spry::BRIGHT_RED);
-            this->addChild(label, 1000);
-        }
+        if (spry::frameCounterOn()) buildFrameCounter(this);
 
         auto mode = spry::bot::mode();
         if (mode != spry::bot::Mode::Idle) {
@@ -65,9 +100,8 @@ class $modify(SpryPlayLayer, PlayLayer) {
     void postUpdate(float dt) {
         PlayLayer::postUpdate(dt);
 
-        if (auto label = static_cast<CCLabelBMFont*>(this->getChildByID("frame-counter"_spr))) {
-            s_frame = s_frame % 10 + 1;            // 1,2,3 ... 10, 1,2,3 ...
-            label->setString(std::to_string(s_frame).c_str());
+        if (this->getChildByID("frame-counter"_spr)) {
+            s_frame = s_frame % 12 + 1;            // 1,2,3 ... 12, 1,2,3 ...
         }
 
         if (spry::g_rainbow) {
@@ -79,6 +113,44 @@ class $modify(SpryPlayLayer, PlayLayer) {
                 p->setColor(c1);
                 p->setSecondColor(c2);
             }
+        }
+
+        this->applyCustomIcons();
+    }
+
+    // Player Cosmetics: swap the stock icon for the PNG the user picked
+    void applyCustomIcons() {
+        for (int i = 0; i < 2; ++i) {
+            PlayerObject* p = (i == 0) ? m_player1 : m_player2;
+            std::string id = (i == 0) ? "custom-icon-1"_spr : "custom-icon-2"_spr;
+            auto old = static_cast<CCSprite*>(m_objectLayer->getChildByID(id));
+            if (!p) {
+                if (old) old->removeFromParent();
+                continue;
+            }
+            int cat = spry::cosmetics::categoryOf(p);
+            CCTexture2D* tex = cat >= 0 ? spry::cosmetics::texture(cat) : nullptr;
+            if (!tex) {
+                if (old) old->removeFromParent();
+                continue;
+            }
+            if (!old || old->getTexture() != tex) {
+                if (old) old->removeFromParent();
+                old = CCSprite::createWithTexture(tex);
+                old->setID(id);
+                m_objectLayer->addChild(old, 1000);
+            }
+            // hide the stock icon pieces (the game re-shows them, so do it every frame)
+            if (auto kids = p->getChildren()) {
+                for (auto k : CCArrayExt<CCNode*>(kids)) k->setVisible(false);
+            }
+            auto cs = old->getContentSize();
+            float base = spry::cosmetics::targetSize(cat) / std::max(1.f, std::max(cs.width, cs.height));
+            CCPoint world = p->getParent() ? p->getParent()->convertToWorldSpace(p->getPosition()) : p->getPosition();
+            old->setPosition(m_objectLayer->convertToNodeSpace(world));
+            old->setRotation(p->getRotation());
+            old->setScale(base * std::fabs(p->getScale()));
+            old->setVisible(p->isVisible() && !p->m_isDead);
         }
     }
 
@@ -94,15 +166,29 @@ class $modify(SpryPlayLayer, PlayLayer) {
     }
 };
 
-// ================= Frame counter ding =================
+// ================= Frame counter: count the click on its row, ding on circled rows =================
 class $modify(SpryPlayer, PlayerObject) {
     bool pushButton(PlayerButton button) {
         bool ret = PlayerObject::pushButton(button);
 
         auto pl = PlayLayer::get();
         if (pl && spry::frameCounterOn() && button == PlayerButton::Jump && this == pl->m_player1) {
-            int target = spry::dingFrame();
-            if (target == 0 || target == s_frame) {
+            int idx = spry::frameBucket(s_frame);
+            ++s_counts[idx];
+
+            if (auto root = pl->getChildByID("frame-counter"_spr)) {
+                if (auto lbl = static_cast<CCLabelBMFont*>(root->getChildByTag(100 + idx))) {
+                    lbl->setString(std::to_string(s_counts[idx]).c_str());
+                }
+                if (auto dot = root->getChildByTag(200 + idx)) {
+                    if (dot->isVisible()) {
+                        dot->stopAllActions();
+                        dot->setScale(1.8f);
+                        dot->runAction(CCScaleTo::create(0.2f, 1.f));
+                    }
+                }
+            }
+            if (((spry::dingMask() >> idx) & 1) != 0) {
                 FMODAudioEngine::sharedEngine()->playEffect("counter003.ogg");
             }
         }

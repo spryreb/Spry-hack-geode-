@@ -16,6 +16,8 @@ namespace spry {
     inline float g_speed       = 1.f;
     inline bool  g_noParticles = false;
     inline bool  g_rainbow     = false;
+    inline int   g_fabOpacity  = 100;     // opacity of the round S button, 1..100
+    inline bool  g_fabReset    = false;   // set to true to snap the S button back to its default spot
 
     void loadState();                 // called once when the mod loads
     void setNoclip(bool v);
@@ -23,23 +25,39 @@ namespace spry {
     void setSpeed(float v);           // clamped to 0.01 .. 100
     void setNoParticles(bool v);
     void setRainbow(bool v);
+    void setFabOpacity(int v);        // clamped to 1 .. 100
 
     // ---- frame counter settings ----
     inline bool frameCounterOn() { return Mod::get()->getSavedValue<bool>("frame-counter", false); }
     inline void setFrameCounter(bool v) { Mod::get()->setSavedValue<bool>("frame-counter", v); }
 
-    // 0 = ding on every click, 1..10 = ding only when you click on that frame
-    inline int dingFrame() { return Mod::get()->getSavedValue<int>("ding-frame", 1); }
-    inline void setDingFrame(int v) { Mod::get()->setSavedValue<int>("ding-frame", v); }
+    // The counter has 7 rows: 1, 2, 3, 4, 5-6, 7-8, 9-12 (12 frames in the cycle).
+    // dingMask: bit i set = a circle is placed on row i, and a click landing on that row dings.
+    inline int dingMask() { return Mod::get()->getSavedValue<int>("ding-mask", 1); }
+    inline void setDingMask(int v) { Mod::get()->setSavedValue<int>("ding-mask", v); }
+
+    inline int frameBucket(int frame) {           // frame 1..12 -> row 0..6
+        if (frame <= 4) return frame - 1;
+        if (frame <= 6) return 4;
+        if (frame <= 8) return 5;
+        return 6;
+    }
+    inline char const* bucketName(int i) {
+        static char const* n[7] = {"1", "2", "3", "4", "5-6", "7-8", "9-12"};
+        return n[i];
+    }
+    inline ccColor3B bucketColor(int i) {
+        static const ccColor3B c[7] = {
+            {255, 70, 70}, {255, 160, 50}, {255, 235, 60}, {255, 255, 255},
+            {110, 240, 90}, {90, 200, 255}, {160, 130, 255}
+        };
+        return c[i];
+    }
 
     inline std::string onoff(char const* name, bool v) {
         return std::string(name) + ": " + (v ? "ON" : "OFF");
     }
     inline std::string frameCounterText() { return onoff("Frame Counter", frameCounterOn()); }
-    inline std::string dingText() {
-        int d = dingFrame();
-        return d == 0 ? std::string("Ding on: any click") : ("Ding on frame: " + std::to_string(d));
-    }
 
     // ---- red button helper ----
     struct RedButton {

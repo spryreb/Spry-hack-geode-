@@ -1,5 +1,6 @@
 #include "Popups.hpp"
 #include "Bot.hpp"
+#include "Cosmetics.hpp"
 #include <algorithm>
 
 // helper: every popup gets the same red look
@@ -30,18 +31,16 @@ bool SpryMenu::init() {
     auto bot = spry::makeRedButton("Bot", 125.f, this, menu_selector(SpryMenu::onBot));
     auto cosmic = spry::makeRedButton("Cosmic", 125.f, this, menu_selector(SpryMenu::onCosmic));
     auto deco = spry::makeRedButton("Auto Decorate", 125.f, this, menu_selector(SpryMenu::onDecorate));
-    m_buttonMenu->addChildAtPosition(hacks.item, Anchor::Center, {-67.f, 55.f});
-    m_buttonMenu->addChildAtPosition(bot.item, Anchor::Center, {67.f, 55.f});
-    m_buttonMenu->addChildAtPosition(cosmic.item, Anchor::Center, {-67.f, 15.f});
-    m_buttonMenu->addChildAtPosition(deco.item, Anchor::Center, {67.f, 15.f});
+    m_buttonMenu->addChildAtPosition(hacks.item, Anchor::Center, {-67.f, 60.f});
+    m_buttonMenu->addChildAtPosition(bot.item, Anchor::Center, {67.f, 60.f});
+    m_buttonMenu->addChildAtPosition(cosmic.item, Anchor::Center, {-67.f, 20.f});
+    m_buttonMenu->addChildAtPosition(deco.item, Anchor::Center, {67.f, 20.f});
 
-    auto fc = spry::makeRedButton(spry::frameCounterText().c_str(), 259.f, this, menu_selector(SpryMenu::onFrameCounter));
-    m_fcLabel = fc.label;
-    m_buttonMenu->addChildAtPosition(fc.item, Anchor::Center, {0.f, -27.f});
+    auto player = spry::makeRedButton("Player Cosmetics", 259.f, this, menu_selector(SpryMenu::onPlayer));
+    m_buttonMenu->addChildAtPosition(player.item, Anchor::Center, {0.f, -20.f});
 
-    auto ding = spry::makeRedButton(spry::dingText().c_str(), 259.f, this, menu_selector(SpryMenu::onDing));
-    m_dingLabel = ding.label;
-    m_buttonMenu->addChildAtPosition(ding.item, Anchor::Center, {0.f, -67.f});
+    auto fc = spry::makeRedButton("Frame Counter", 259.f, this, menu_selector(SpryMenu::onFrameCounter));
+    m_buttonMenu->addChildAtPosition(fc.item, Anchor::Center, {0.f, -60.f});
 
     return true;
 }
@@ -50,16 +49,8 @@ void SpryMenu::onHacks(CCObject*)  { HacksPopup::create()->show(); }
 void SpryMenu::onBot(CCObject*)    { BotPopup::create()->show(); }
 void SpryMenu::onCosmic(CCObject*) { CosmicPopup::create()->show(); }
 void SpryMenu::onDecorate(CCObject*) { AutoDecoratePopup::create(nullptr)->show(); }
-
-void SpryMenu::onFrameCounter(CCObject*) {
-    spry::setFrameCounter(!spry::frameCounterOn());
-    m_fcLabel->setString(spry::frameCounterText().c_str());
-}
-
-void SpryMenu::onDing(CCObject*) {
-    spry::setDingFrame((spry::dingFrame() + 1) % 11); // 0..10
-    m_dingLabel->setString(spry::dingText().c_str());
-}
+void SpryMenu::onPlayer(CCObject*) { PlayerCosmeticsPopup::create()->show(); }
+void SpryMenu::onFrameCounter(CCObject*) { FrameCounterPopup::create()->show(); }
 
 // ======================= HacksPopup =======================
 
@@ -195,17 +186,41 @@ CosmicPopup* CosmicPopup::create() {
 }
 
 bool CosmicPopup::init() {
-    if (!Popup::init(280.f, 180.f)) return false;
+    if (!Popup::init(280.f, 260.f)) return false;
     this->setTitle("Cosmic");
     redStyle(m_title, m_bgSprite);
 
     auto part = spry::makeRedButton(spry::onoff("No Particles", spry::g_noParticles).c_str(), 230.f, this, menu_selector(CosmicPopup::onParticles));
     m_partLabel = part.label;
-    m_buttonMenu->addChildAtPosition(part.item, Anchor::Center, {0.f, 22.f});
+    m_buttonMenu->addChildAtPosition(part.item, Anchor::Center, {0.f, 75.f});
 
     auto rb = spry::makeRedButton(spry::onoff("Rainbow Icons", spry::g_rainbow).c_str(), 230.f, this, menu_selector(CosmicPopup::onRainbow));
     m_rainbowLabel = rb.label;
-    m_buttonMenu->addChildAtPosition(rb.item, Anchor::Center, {0.f, -22.f});
+    m_buttonMenu->addChildAtPosition(rb.item, Anchor::Center, {0.f, 35.f});
+
+    // button opacity: type any number from 1 to 100
+    auto lbl = CCLabelBMFont::create("Button Opacity:", "bigFont.fnt");
+    lbl->setScale(0.42f);
+    m_mainLayer->addChildAtPosition(lbl, Anchor::Center, {-62.f, -8.f});
+
+    auto input = TextInput::create(80.f, "100", "bigFont.fnt");
+    input->setFilter("0123456789");
+    input->setMaxCharCount(3);
+    input->setString(std::to_string(spry::g_fabOpacity), false);
+    input->setCallback([](std::string const& text) {
+        if (text.empty()) return;
+        int v = std::atoi(text.c_str());
+        if (v > 0) spry::setFabOpacity(v);
+    });
+    m_mainLayer->addChildAtPosition(input, Anchor::Center, {75.f, -8.f});
+
+    auto hint = CCLabelBMFont::create("Opacity of the round S button (1-100)", "chatFont.fnt");
+    hint->setScale(0.7f);
+    hint->setColor({255, 200, 200});
+    m_mainLayer->addChildAtPosition(hint, Anchor::Center, {0.f, -34.f});
+
+    auto reset = spry::makeRedButton("Reset Button Position", 230.f, this, menu_selector(CosmicPopup::onResetButton), spry::OFF_GRAY);
+    m_buttonMenu->addChildAtPosition(reset.item, Anchor::Center, {0.f, -72.f});
 
     return true;
 }
@@ -218,6 +233,166 @@ void CosmicPopup::onParticles(CCObject*) {
 void CosmicPopup::onRainbow(CCObject*) {
     spry::setRainbow(!spry::g_rainbow);
     m_rainbowLabel->setString(spry::onoff("Rainbow Icons", spry::g_rainbow).c_str());
+}
+
+void CosmicPopup::onResetButton(CCObject*) {
+    spry::g_fabReset = true;
+}
+
+// ======================= FrameCounterPopup =======================
+
+FrameCounterPopup* FrameCounterPopup::create() {
+    auto ret = new FrameCounterPopup();
+    if (ret->init()) {
+        ret->autorelease();
+        return ret;
+    }
+    delete ret;
+    return nullptr;
+}
+
+bool FrameCounterPopup::init() {
+    if (!Popup::init(300.f, 255.f)) return false;
+    this->setTitle("Frame Counter");
+    redStyle(m_title, m_bgSprite);
+
+    auto on = spry::makeRedButton(spry::frameCounterText().c_str(), 260.f, this, menu_selector(FrameCounterPopup::onToggle), spry::BRIGHT_RED);
+    m_onLabel = on.label;
+    m_buttonMenu->addChildAtPosition(on.item, Anchor::Center, {0.f, 82.f});
+
+    auto hint = CCLabelBMFont::create("Tap a frame to place a circle on it.\nClicks on a circled frame ding.", "chatFont.fnt");
+    hint->setScale(0.75f);
+    hint->setColor({255, 210, 210});
+    m_mainLayer->addChildAtPosition(hint, Anchor::Center, {0.f, 50.f});
+
+    int mask = spry::dingMask();
+    for (int idx = 0; idx < 7; ++idx) {
+        int col = idx < 4 ? 0 : 1;
+        int row = idx < 4 ? idx : idx - 4;
+        float x = col == 0 ? -75.f : 75.f;
+        float y = 12.f - row * 36.f;
+
+        auto base = spry::bucketColor(idx);
+        ccColor3B dim = {static_cast<GLubyte>(base.r * 0.72f), static_cast<GLubyte>(base.g * 0.72f), static_cast<GLubyte>(base.b * 0.72f)};
+        auto b = spry::makeRedButton(spry::bucketName(idx), 125.f, this, menu_selector(FrameCounterPopup::onRow), dim);
+        b.item->setTag(idx);
+        m_buttonMenu->addChildAtPosition(b.item, Anchor::Center, {x, y});
+
+        auto dot = CCDrawNode::create();
+        dot->drawDot(CCPoint(0.f, 0.f), 9.5f, ccc4f(0.f, 0.f, 0.f, 1.f));
+        dot->drawDot(CCPoint(0.f, 0.f), 7.5f, ccc4f(1.f, 1.f, 1.f, 1.f));
+        dot->setPosition(CCPoint(125.f - 18.f, 16.f));
+        dot->setVisible(((mask >> idx) & 1) != 0);
+        b.bg->addChild(dot);
+        m_dots[idx] = dot;
+    }
+    return true;
+}
+
+void FrameCounterPopup::onToggle(CCObject*) {
+    spry::setFrameCounter(!spry::frameCounterOn());
+    m_onLabel->setString(spry::frameCounterText().c_str());
+}
+
+void FrameCounterPopup::onRow(CCObject* sender) {
+    int idx = static_cast<CCNode*>(sender)->getTag();
+    if (idx < 0 || idx > 6) return;
+    int mask = spry::dingMask() ^ (1 << idx);
+    spry::setDingMask(mask);
+    m_dots[idx]->setVisible(((mask >> idx) & 1) != 0);
+}
+
+// ======================= PlayerCosmeticsPopup =======================
+
+PlayerCosmeticsPopup* PlayerCosmeticsPopup::create() {
+    auto ret = new PlayerCosmeticsPopup();
+    if (ret->init()) {
+        ret->autorelease();
+        return ret;
+    }
+    delete ret;
+    return nullptr;
+}
+
+bool PlayerCosmeticsPopup::init() {
+    if (!Popup::init(300.f, 270.f)) return false;
+    this->setTitle("Player Cosmetics");
+    redStyle(m_title, m_bgSprite);
+
+    auto add = spry::makeRedButton("Add Player Stuff", 250.f, this, menu_selector(PlayerCosmeticsPopup::onAdd), spry::BRIGHT_RED);
+    m_buttonMenu->addChildAtPosition(add.item, Anchor::Center, {0.f, 80.f});
+
+    for (int i = 0; i < spry::cosmetics::COUNT; ++i) {
+        auto b = spry::makeRedButton(spry::cosmetics::name(i), 62.f, this, menu_selector(PlayerCosmeticsPopup::onCat));
+        b.item->setTag(i);
+        m_catItems[i] = b.item;
+        m_catBG[i] = b.bg;
+        float x, y;
+        if (i < 4) { x = -99.f + 66.f * i; y = 42.f; }
+        else       { x = -66.f + 66.f * (i - 4); y = 6.f; }
+        m_buttonMenu->addChildAtPosition(b.item, Anchor::Center, {x, y});
+    }
+
+    auto drag = spry::makeRedButton("Drag PNG file from storage", 250.f, this, menu_selector(PlayerCosmeticsPopup::onPick), spry::BRIGHT_RED);
+    m_dragItem = drag.item;
+    m_buttonMenu->addChildAtPosition(drag.item, Anchor::Center, {0.f, -34.f});
+
+    auto rem = spry::makeRedButton("Remove custom PNG", 200.f, this, menu_selector(PlayerCosmeticsPopup::onRemove), spry::OFF_GRAY);
+    m_removeItem = rem.item;
+    m_buttonMenu->addChildAtPosition(rem.item, Anchor::Center, {0.f, -72.f});
+
+    m_status = CCLabelBMFont::create("Tap Add Player Stuff to begin.", "bigFont.fnt");
+    m_status->setScale(0.38f);
+    m_mainLayer->addChildAtPosition(m_status, Anchor::Center, {0.f, -106.f});
+
+    this->refresh();
+    return true;
+}
+
+void PlayerCosmeticsPopup::refresh() {
+    for (int i = 0; i < spry::cosmetics::COUNT; ++i) {
+        m_catItems[i]->setVisible(m_open);
+        m_catItems[i]->setEnabled(m_open);
+        m_catBG[i]->setColor(i == m_cat ? spry::BRIGHT_RED : spry::OFF_GRAY);
+    }
+    bool act = m_open && m_cat >= 0;
+    m_dragItem->setVisible(act);
+    m_dragItem->setEnabled(act);
+    m_removeItem->setVisible(act);
+    m_removeItem->setEnabled(act);
+}
+
+void PlayerCosmeticsPopup::setStatus(std::string const& msg, bool ok) {
+    m_status->setString(msg.c_str());
+    m_status->limitLabelWidth(270.f, 0.38f, 0.2f);
+    m_status->setColor(ok ? ccColor3B{120, 255, 120} : ccColor3B{255, 255, 255});
+}
+
+void PlayerCosmeticsPopup::onAdd(CCObject*) {
+    m_open = !m_open;
+    if (m_open) this->setStatus("Pick what you want to change.", false);
+    this->refresh();
+}
+
+void PlayerCosmeticsPopup::onCat(CCObject* sender) {
+    m_cat = static_cast<CCNode*>(sender)->getTag();
+    bool has = spry::cosmetics::texture(m_cat) != nullptr;
+    this->setStatus(std::string(spry::cosmetics::name(m_cat)) + (has ? ": custom PNG is set" : ": no custom PNG yet"), false);
+    this->refresh();
+}
+
+void PlayerCosmeticsPopup::onPick(CCObject*) {
+    if (m_cat < 0) return;
+    Ref<PlayerCosmeticsPopup> self = this;
+    spry::cosmetics::pickPng(m_cat, [self](std::string msg, bool ok) {
+        self->setStatus(msg, ok);
+    });
+}
+
+void PlayerCosmeticsPopup::onRemove(CCObject*) {
+    if (m_cat < 0) return;
+    spry::cosmetics::clear(m_cat);
+    this->setStatus(std::string(spry::cosmetics::name(m_cat)) + " reset to your normal icon.", true);
 }
 
 // ======================= AutoDecoratePopup =======================

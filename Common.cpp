@@ -24,12 +24,17 @@ namespace spry {
         g_speed       = m->getSavedValue<float>("speed", 1.f);
         g_noParticles = m->getSavedValue<bool>("no-particles", false);
         g_rainbow     = m->getSavedValue<bool>("rainbow", false);
+        g_fabOpacity  = std::clamp(m->getSavedValue<int>("fab-opacity", 100), 1, 100);
     }
 
     void setNoclip(bool v)      { g_noclip = v;      Mod::get()->setSavedValue<bool>("noclip", v); }
     void setSpeedOn(bool v)     { g_speedOn = v;     Mod::get()->setSavedValue<bool>("speed-on", v); }
     void setNoParticles(bool v) { g_noParticles = v; Mod::get()->setSavedValue<bool>("no-particles", v); }
     void setRainbow(bool v)     { g_rainbow = v;     Mod::get()->setSavedValue<bool>("rainbow", v); }
+    void setFabOpacity(int v) {
+        g_fabOpacity = std::clamp(v, 1, 100);
+        Mod::get()->setSavedValue<int>("fab-opacity", g_fabOpacity);
+    }
     void setSpeed(float v) {
         g_speed = std::clamp(v, 0.01f, 100.f);
         Mod::get()->setSavedValue<float>("speed", g_speed);

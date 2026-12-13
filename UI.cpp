@@ -5,6 +5,7 @@
 #include <Geode/modify/PauseLayer.hpp>
 #include "Common.hpp"
 #include "Popups.hpp"
+#include "Fab.hpp"
 
 using namespace geode::prelude;
 
@@ -16,22 +17,16 @@ static CCMenu* makeCornerMenu(CCNode* parent, CCPoint pos, std::string const& id
     return menu;
 }
 
-// ---------- Main menu: red "Spry Hacks" button ----------
+// ---------- Main menu: the big round red S ----------
 class $modify(SpryMenuLayer, MenuLayer) {
     bool init() {
         if (!MenuLayer::init()) return false;
-        auto win = CCDirector::sharedDirector()->getWinSize();
-        auto menu = makeCornerMenu(this, {70.f, win.height - 60.f}, "spry-menu"_spr);
-        auto btn = spry::makeRedButton("Spry Hacks", 110.f, this, menu_selector(SpryMenuLayer::onSpry));
-        menu->addChild(btn.item);
+        SpryFab::addTo(this);
         return true;
-    }
-    void onSpry(CCObject*) {
-        SpryMenu::create()->show();
     }
 };
 
-// ---------- Creator tab: Auto Decorate button ----------
+// ---------- Creator tab: Auto Decorate button + the S ----------
 class $modify(SpryCreatorLayer, CreatorLayer) {
     bool init() {
         if (!CreatorLayer::init()) return false;
@@ -39,6 +34,7 @@ class $modify(SpryCreatorLayer, CreatorLayer) {
         auto menu = makeCornerMenu(this, {win.width - 95.f, 30.f}, "spry-menu"_spr);
         auto btn = spry::makeRedButton("Auto Decorate", 150.f, this, menu_selector(SpryCreatorLayer::onDeco));
         menu->addChild(btn.item);
+        SpryFab::addTo(this);
         return true;
     }
     void onDeco(CCObject*) {
@@ -46,7 +42,7 @@ class $modify(SpryCreatorLayer, CreatorLayer) {
     }
 };
 
-// ---------- Level page: Frame Counter, Spry menu, Auto Decorate (own levels) ----------
+// ---------- Level page: Frame Counter toggle, Auto Decorate (own levels), the S ----------
 class $modify(SpryLevelInfo, LevelInfoLayer) {
     struct Fields {
         CCLabelBMFont* fcLabel = nullptr;
@@ -55,22 +51,19 @@ class $modify(SpryLevelInfo, LevelInfoLayer) {
     bool init(GJGameLevel* level, bool challenge) {
         if (!LevelInfoLayer::init(level, challenge)) return false;
 
-        auto menu = makeCornerMenu(this, {85.f, 125.f}, "spry-menu"_spr);
+        auto menu = makeCornerMenu(this, {85.f, 110.f}, "spry-menu"_spr);
 
         auto fc = spry::makeRedButton(spry::frameCounterText().c_str(), 150.f, this, menu_selector(SpryLevelInfo::onFrames));
         fc.item->setPosition({0.f, 0.f});
         m_fields->fcLabel = fc.label;
         menu->addChild(fc.item);
 
-        auto spryBtn = spry::makeRedButton("Spry Menu", 150.f, this, menu_selector(SpryLevelInfo::onSpry));
-        spryBtn.item->setPosition({0.f, -38.f});
-        menu->addChild(spryBtn.item);
-
         if (level && level->m_levelType == GJLevelType::Editor) {
             auto deco = spry::makeRedButton("Auto Decorate", 150.f, this, menu_selector(SpryLevelInfo::onDeco));
-            deco.item->setPosition({0.f, -76.f});
+            deco.item->setPosition({0.f, -38.f});
             menu->addChild(deco.item);
         }
+        SpryFab::addTo(this);
         return true;
     }
 
@@ -78,18 +71,13 @@ class $modify(SpryLevelInfo, LevelInfoLayer) {
         spry::setFrameCounter(!spry::frameCounterOn());
         m_fields->fcLabel->setString(spry::frameCounterText().c_str());
     }
-    void onSpry(CCObject*) { SpryMenu::create()->show(); }
     void onDeco(CCObject*) { AutoDecoratePopup::create(m_level)->show(); }
 };
 
-// ---------- Pause menu: Spry Menu button (so you can press Done mid-level) ----------
+// ---------- Pause menu: the S (so you can press Done mid-level) ----------
 class $modify(SpryPause, PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
-        auto win = CCDirector::sharedDirector()->getWinSize();
-        auto menu = makeCornerMenu(this, {win.width - 85.f, 30.f}, "spry-menu"_spr);
-        auto btn = spry::makeRedButton("Spry Menu", 130.f, this, menu_selector(SpryPause::onSpry));
-        menu->addChild(btn.item);
+        SpryFab::addTo(this);
     }
-    void onSpry(CCObject*) { SpryMenu::create()->show(); }
 };

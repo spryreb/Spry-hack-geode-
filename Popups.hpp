@@ -5,16 +5,13 @@
 // ---------- Main red "Spry Hacks" menu ----------
 class SpryMenu : public Popup {
 protected:
-    CCLabelBMFont* m_fcLabel = nullptr;
-    CCLabelBMFont* m_dingLabel = nullptr;
-
     bool init();
     void onHacks(CCObject*);
     void onBot(CCObject*);
     void onCosmic(CCObject*);
     void onDecorate(CCObject*);
+    void onPlayer(CCObject*);
     void onFrameCounter(CCObject*);
-    void onDing(CCObject*);
 
 public:
     static SpryMenu* create();
@@ -53,7 +50,7 @@ public:
     static BotPopup* create();
 };
 
-// ---------- Cosmic: no particles + rainbow icons ----------
+// ---------- Cosmic: no particles, rainbow icons, button opacity ----------
 class CosmicPopup : public Popup {
 protected:
     CCLabelBMFont* m_partLabel = nullptr;
@@ -62,9 +59,47 @@ protected:
     bool init();
     void onParticles(CCObject*);
     void onRainbow(CCObject*);
+    void onResetButton(CCObject*);
 
 public:
     static CosmicPopup* create();
+};
+
+// ---------- Frame counter: on/off + place ding circles on rows ----------
+class FrameCounterPopup : public Popup {
+protected:
+    CCLabelBMFont* m_onLabel = nullptr;
+    CCDrawNode* m_dots[7] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+
+    bool init();
+    void onToggle(CCObject*);
+    void onRow(CCObject*);
+
+public:
+    static FrameCounterPopup* create();
+};
+
+// ---------- Player cosmetics: custom PNG icons ----------
+class PlayerCosmeticsPopup : public Popup {
+protected:
+    int m_cat = -1;
+    bool m_open = false;
+    CCMenuItemSpriteExtra* m_catItems[7] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    CCScale9Sprite* m_catBG[7] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    CCMenuItemSpriteExtra* m_dragItem = nullptr;
+    CCMenuItemSpriteExtra* m_removeItem = nullptr;
+    CCLabelBMFont* m_status = nullptr;
+
+    bool init();
+    void refresh();
+    void setStatus(std::string const& msg, bool ok);
+    void onAdd(CCObject*);
+    void onCat(CCObject*);
+    void onPick(CCObject*);
+    void onRemove(CCObject*);
+
+public:
+    static PlayerCosmeticsPopup* create();
 };
 
 // ---------- Auto Decorate picker ----------
