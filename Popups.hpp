@@ -12,6 +12,7 @@ protected:
     void onDecorate(CCObject*);
     void onPlayer(CCObject*);
     void onFrameCounter(CCObject*);
+    void onCloseX(CCObject*);
 
 public:
     static SpryMenu* create();

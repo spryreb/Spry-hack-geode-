@@ -5,6 +5,7 @@
 - Player Cosmetics: added Spider
 - Frame counter HUD restyled: 1 at the top down to 9-12, tighter rows, colored label + count, hollow orange ding rings
 - Spry menu: the background blurs when it opens
+- Spry menu redesigned to match the video: wide panel, gradient inside, square X, title under the panel, small flat buttons
 
 # v1.2.0
 - Round movable red S button replaces the Spry Hacks text button; opacity setting in Cosmic

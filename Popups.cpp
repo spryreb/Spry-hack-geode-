@@ -115,6 +115,108 @@ static void redStyle(T* title, U* bg) {
     bg->setColor(spry::PANEL_RED);
 }
 
+// ---- Spry main menu look (matches the design video) ----
+// Wide dark-red frame, an inner panel that goes from dark (left) to bright (right), a square X in the
+// top-left corner, small flat buttons, and the title UNDER the panel.
+namespace {
+    constexpr float MENU_W = 458.f;
+    constexpr float MENU_H = 206.f;
+
+    ccColor3B const FRAME_DARK   {71, 0, 1};
+    ccColor3B const LINE_RED     {147, 10, 10};
+    ccColor3B const BTN_FILL     {152, 0, 0};
+    ccColor3B const BTN_TEXT     {206, 0, 0};
+
+    CCNodeRGBA* buildSpryPanel() {
+        auto panel = CCNodeRGBA::create();
+        panel->setCascadeOpacityEnabled(true);
+        panel->setContentSize(CCSize(MENU_W, MENU_H));
+
+        // outer frame: thin bright line, dark fill
+        auto line = CCLayerColor::create(ccc4(LINE_RED.r, LINE_RED.g, LINE_RED.b, 255), MENU_W, MENU_H);
+        line->setPosition(CCPoint(0.f, 0.f));
+        panel->addChild(line);
+        auto frame = CCLayerColor::create(ccc4(FRAME_DARK.r, FRAME_DARK.g, FRAME_DARK.b, 255), MENU_W - 3.f, MENU_H - 3.f);
+        frame->setPosition(CCPoint(1.5f, 1.5f));
+        panel->addChild(frame);
+
+        // inner panel: thin line + left-to-right gradient
+        float iw = 413.f, ih = 162.f;
+        float ix = (MENU_W - iw) / 2.f, iy = (MENU_H - ih) / 2.f;
+        auto iline = CCLayerColor::create(ccc4(142, 0, 1, 255), iw + 3.f, ih + 3.f);
+        iline->setPosition(CCPoint(ix - 1.5f, iy - 1.5f));
+        panel->addChild(iline);
+        auto grad = CCLayerGradient::create(ccc4(71, 0, 0, 255), ccc4(147, 0, 0, 255), CCPoint(1.f, 0.f));
+        grad->setContentSize(CCSize(iw, ih));
+        grad->setPosition(CCPoint(ix, iy));
+        panel->addChild(grad);
+        return panel;
+    }
+
+    // small flat button like the video
+    spry::RedButton flatButton(char const* text, float w, CCObject* target, SEL_MenuHandler sel) {
+        constexpr float H = 22.f;
+        auto bg = CCScale9Sprite::create("square02b_001.png", {0.f, 0.f, 80.f, 80.f});
+        bg->setContentSize({w, H});
+        bg->setColor(BTN_FILL);
+
+        auto label = CCLabelBMFont::create(text, "bigFont.fnt");
+        label->limitLabelWidth(w - 10.f, 0.42f, 0.15f);
+        label->setColor(BTN_TEXT);
+        label->setPosition(bg->getContentSize() / 2);
+        bg->addChild(label);
+
+        auto item = CCMenuItemSpriteExtra::create(bg, nullptr, target, sel);
+        return {item, label, bg};
+    }
+
+    // square dark button with a red X (top-left corner)
+    CCNode* makeSquareX() {
+        auto box = CCScale9Sprite::create("square02b_001.png", {0.f, 0.f, 80.f, 80.f});
+        box->setContentSize({46.f, 42.f});
+        box->setColor(LINE_RED);
+        auto inner = CCScale9Sprite::create("square02b_001.png", {0.f, 0.f, 80.f, 80.f});
+        inner->setContentSize({43.f, 39.f});
+        inner->setColor(FRAME_DARK);
+        inner->setPosition(box->getContentSize() / 2);
+        box->addChild(inner);
+        for (float rot : {45.f, -45.f}) {
+            auto bar = CCLayerColor::create(ccc4(152, 0, 0, 255), 26.f, 5.5f);
+            bar->ignoreAnchorPointForPosition(false);
+            bar->setAnchorPoint(CCPoint(0.5f, 0.5f));
+            bar->setRotation(rot);
+            bar->setPosition(box->getContentSize() / 2);
+            box->addChild(bar);
+        }
+        return box;
+    }
+
+    // "SPRY HACK" under the panel: two words, each with a shadow in the other word's color
+    CCNodeRGBA* makeSpryTitle() {
+        auto node = CCNodeRGBA::create();
+        node->setCascadeOpacityEnabled(true);
+        auto word = [&](char const* text, bool left, ccColor3B mainCol, ccColor3B shadowCol) {
+            float x = left ? -5.f : 5.f;
+            float ax = left ? 1.f : 0.f;
+            auto sh = CCLabelBMFont::create(text, "bigFont.fnt");
+            sh->setScale(0.7f);
+            sh->setColor(shadowCol);
+            sh->setAnchorPoint(CCPoint(ax, 0.5f));
+            sh->setPosition(CCPoint(x + 1.4f, -1.4f));
+            node->addChild(sh);
+            auto lb = CCLabelBMFont::create(text, "bigFont.fnt");
+            lb->setScale(0.7f);
+            lb->setColor(mainCol);
+            lb->setAnchorPoint(CCPoint(ax, 0.5f));
+            lb->setPosition(CCPoint(x, 0.f));
+            node->addChild(lb);
+        };
+        word("SPRY", true,  ccColor3B{25, 0, 0},   ccColor3B{150, 0, 0});
+        word("HACK", false, ccColor3B{135, 0, 0},  ccColor3B{20, 0, 0});
+        return node;
+    }
+}
+
 // ======================= SpryMenu =======================
 
 SpryMenu* SpryMenu::create() {
@@ -128,7 +230,7 @@ SpryMenu* SpryMenu::create() {
 }
 
 bool SpryMenu::init() {
-    if (!Popup::init(290.f, 250.f)) return false;
+    if (!Popup::init(MENU_W, MENU_H)) return false;
     m_noElasticity = true;     // turn off the default pop, we play our own entry animation below
 
     // blurry background (grabbed now, before this popup is on screen)
@@ -137,28 +239,45 @@ bool SpryMenu::init() {
         blur->runAction(CCFadeTo::create(0.3f, 255));
         this->addChild(blur, -10);     // under the popup's own dark tint
     }
-    this->setTitle("Spry Hacks");
-    redStyle(m_title, m_bgSprite);
 
-    auto hacks = spry::makeRedButton("Hacks", 125.f, this, menu_selector(SpryMenu::onHacks));
-    auto bot = spry::makeRedButton("Bot", 125.f, this, menu_selector(SpryMenu::onBot));
-    auto cosmic = spry::makeRedButton("Cosmic", 125.f, this, menu_selector(SpryMenu::onCosmic));
-    auto deco = spry::makeRedButton("Auto Decorate", 125.f, this, menu_selector(SpryMenu::onDecorate));
-    m_buttonMenu->addChildAtPosition(hacks.item, Anchor::Center, {-67.f, 60.f});
-    m_buttonMenu->addChildAtPosition(bot.item, Anchor::Center, {67.f, 60.f});
-    m_buttonMenu->addChildAtPosition(cosmic.item, Anchor::Center, {-67.f, 20.f});
-    m_buttonMenu->addChildAtPosition(deco.item, Anchor::Center, {67.f, 20.f});
+    // throw away the stock Geode look, we draw our own panel
+    m_bgSprite->setVisible(false);
+    m_closeBtn->setVisible(false);
+    m_closeBtn->setEnabled(false);
 
-    auto player = spry::makeRedButton("Player Cosmetics", 259.f, this, menu_selector(SpryMenu::onPlayer));
-    m_buttonMenu->addChildAtPosition(player.item, Anchor::Center, {0.f, -20.f});
+    auto panel = buildSpryPanel();
+    panel->setAnchorPoint(CCPoint(0.5f, 0.5f));   // scale / rotate around the middle
+    m_mainLayer->addChildAtPosition(panel, Anchor::Center);
+    panel->setZOrder(-1);
 
-    auto fc = spry::makeRedButton("Frame Counter", 259.f, this, menu_selector(SpryMenu::onFrameCounter));
-    m_buttonMenu->addChildAtPosition(fc.item, Anchor::Center, {0.f, -60.f});
+    // title under the panel
+    auto title = makeSpryTitle();
+    m_mainLayer->addChildAtPosition(title, Anchor::Bottom, {0.f, -27.f});
 
-    playSpryIntro(m_bgSprite, m_title, {
+    // square X, top-left corner (sticks out a little, like the video)
+    auto closeItem = CCMenuItemSpriteExtra::create(makeSquareX(), nullptr, this, menu_selector(SpryMenu::onCloseX));
+    m_buttonMenu->addChildAtPosition(closeItem, Anchor::TopLeft, {12.f, -15.f});
+
+    // left column: small buttons
+    auto hacks  = flatButton("Hacks",  71.f, this, menu_selector(SpryMenu::onHacks));
+    auto cosmic = flatButton("Cosmic", 71.f, this, menu_selector(SpryMenu::onCosmic));
+    auto bot    = flatButton("Bot",    71.f, this, menu_selector(SpryMenu::onBot));
+    m_buttonMenu->addChildAtPosition(hacks.item,  Anchor::Center, {-155.f,  41.f});
+    m_buttonMenu->addChildAtPosition(cosmic.item, Anchor::Center, {-155.f,  -8.f});
+    m_buttonMenu->addChildAtPosition(bot.item,    Anchor::Center, {-155.f, -57.f});
+
+    // right column: wide buttons
+    auto deco   = flatButton("Auto Decorate",    166.f, this, menu_selector(SpryMenu::onDecorate));
+    auto player = flatButton("Player Cosmetics", 166.f, this, menu_selector(SpryMenu::onPlayer));
+    auto fc     = flatButton("Frame Counter",    166.f, this, menu_selector(SpryMenu::onFrameCounter));
+    m_buttonMenu->addChildAtPosition(deco.item,   Anchor::Center, {120.f,  41.f});
+    m_buttonMenu->addChildAtPosition(player.item, Anchor::Center, {120.f,   4.f});
+    m_buttonMenu->addChildAtPosition(fc.item,     Anchor::Center, {120.f, -33.f});
+
+    playSpryIntro(panel, title, {
         {hacks.item,  false},
         {cosmic.item, false},
-        {bot.item,    true},
+        {bot.item,    false},
         {deco.item,   true},
         {player.item, true},
         {fc.item,     true},
@@ -166,6 +285,8 @@ bool SpryMenu::init() {
 
     return true;
 }
+
+void SpryMenu::onCloseX(CCObject*) { this->keyBackClicked(); }
 
 void SpryMenu::onHacks(CCObject*)  { HacksPopup::create()->show(); }
 void SpryMenu::onBot(CCObject*)    { BotPopup::create()->show(); }
