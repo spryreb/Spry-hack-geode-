@@ -1,10 +1,14 @@
 #pragma once
 #include "Common.hpp"
+#include <vector>
 #include "Decorator.hpp"
 
 // ---------- Main red "Spry Hacks" menu ----------
 class SpryMenu : public Popup {
 protected:
+    std::vector<CCLayerColor*> m_layers;       // the panel pieces (for transparency)
+    std::vector<CCScale9Sprite*> m_btnBgs;     // button backgrounds (for transparency)
+
     bool init();
     void onHacks(CCObject*);
     void onBot(CCObject*);
@@ -12,10 +16,32 @@ protected:
     void onDecorate(CCObject*);
     void onPlayer(CCObject*);
     void onFrameCounter(CCObject*);
+    void onSettings(CCObject*);
     void onCloseX(CCObject*);
 
 public:
     static SpryMenu* create();
+    static SpryMenu* s_current;                // the menu that is open right now (or nullptr)
+    void applyOpacity();                       // re-apply the saved menu transparency
+    ~SpryMenu() override;
+};
+
+// ---------- Settings: menu transparency, keystrokes on/off, key square positions ----------
+class SettingsPopup : public Popup {
+protected:
+    CCLabelBMFont* m_opLabel = nullptr;
+    CCLayerColor* m_barFill = nullptr;
+    CCLayerColor* m_thumb = nullptr;
+    CCLabelBMFont* m_ksLabel = nullptr;
+    CCNode* m_keys[2] = {nullptr, nullptr};
+    int m_drag = -1;
+
+    bool init();
+    void onKeystrokes(CCObject*);
+    void setTransparency(int t);               // 0 (solid) .. 90 (very see-through)
+
+public:
+    static SettingsPopup* create();
 };
 
 // ---------- Hacks: noclip + speedhack ----------

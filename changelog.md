@@ -1,3 +1,11 @@
+# v1.3.0
+- All text in the mod now floats up and down
+- Menu background blur fixed (it was coming out black)
+- New Settings button: menu transparency bar, Keystrokes on/off, and drag-to-place P1 / P2 key squares
+- Keystrokes: two outlined squares (P1, P2); glow white with a black outline when that player clicks
+- Bot: clicks land on the exact physics tick they were recorded on (more accurate replays)
+- Bot: your real clicks are ignored while a replay is running, until the level ends
+
 # v1.2.1
 - S button is smaller and its touch area is now a real circle
 - Spry menu has a new entry animation (panel flips in, title fades, buttons pop / slide in)

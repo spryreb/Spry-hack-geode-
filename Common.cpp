@@ -1,5 +1,6 @@
 #include "Common.hpp"
 #include <algorithm>
+#include <Geode/ui/TextInput.hpp>
 
 namespace spry {
     RedButton makeRedButton(char const* text, float width, CCObject* target, SEL_MenuHandler selector,
@@ -25,6 +26,8 @@ namespace spry {
         g_noParticles = m->getSavedValue<bool>("no-particles", false);
         g_rainbow     = m->getSavedValue<bool>("rainbow", false);
         g_fabOpacity  = std::clamp(m->getSavedValue<int>("fab-opacity", 100), 1, 100);
+        g_menuOpacity = std::clamp(m->getSavedValue<int>("menu-opacity", 100), 10, 100);
+        g_keystrokes  = m->getSavedValue<bool>("keystrokes", false);
     }
 
     void setNoclip(bool v)      { g_noclip = v;      Mod::get()->setSavedValue<bool>("noclip", v); }
@@ -35,6 +38,50 @@ namespace spry {
         g_fabOpacity = std::clamp(v, 1, 100);
         Mod::get()->setSavedValue<int>("fab-opacity", g_fabOpacity);
     }
+    void setMenuOpacity(int v) {
+        g_menuOpacity = std::clamp(v, 10, 100);
+        Mod::get()->setSavedValue<int>("menu-opacity", g_menuOpacity);
+    }
+    void setKeystrokes(bool v) { g_keystrokes = v; Mod::get()->setSavedValue<bool>("keystrokes", v); }
+
+    CCPoint keyPos(int idx) {
+        auto m = Mod::get();
+        float dx = idx == 0 ? 0.10f : 0.19f;
+        return CCPoint(m->getSavedValue<float>(fmt::format("key{}-x", idx), dx),
+                       m->getSavedValue<float>(fmt::format("key{}-y", idx), 0.14f));
+    }
+    void setKeyPos(int idx, float nx, float ny) {
+        auto m = Mod::get();
+        m->setSavedValue<float>(fmt::format("key{}-x", idx), std::clamp(nx, 0.f, 1.f));
+        m->setSavedValue<float>(fmt::format("key{}-y", idx), std::clamp(ny, 0.f, 1.f));
+    }
+
+    void bobNode(CCNode* n, int seed) {
+        constexpr int ACTION_TAG = 7731;
+        if (!n || n->getActionByTag(ACTION_TAG)) return;
+        float half = 0.5f + 0.04f * static_cast<float>(seed % 7);     // slightly different speeds = a wave
+        auto up   = CCEaseSineInOut::create(CCMoveBy::create(half, CCPoint(0.f, 1.6f)));
+        auto down = CCEaseSineInOut::create(CCMoveBy::create(half, CCPoint(0.f, -1.6f)));
+        auto loop = CCRepeatForever::create(CCSequence::create(up, down, nullptr));
+        loop->setTag(ACTION_TAG);
+        n->runAction(loop);
+    }
+
+    namespace {
+        void bobWalk(CCNode* root, int& seed) {
+            if (!root || root->getTag() == BOB_GROUP) return;       // already bobbing as a group
+            if (typeinfo_cast<TextInput*>(root)) return;            // leave typing boxes alone
+            if (typeinfo_cast<CCLabelBMFont*>(root)) bobNode(root, seed++);
+            if (auto kids = root->getChildren()) {
+                for (auto k : CCArrayExt<CCNode*>(kids)) bobWalk(k, seed);
+            }
+        }
+    }
+    void bobAll(CCNode* root) {
+        int seed = 0;
+        bobWalk(root, seed);
+    }
+
     void setSpeed(float v) {
         g_speed = std::clamp(v, 0.01f, 100.f);
         Mod::get()->setSavedValue<float>("speed", g_speed);

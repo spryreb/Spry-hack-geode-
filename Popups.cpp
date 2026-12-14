@@ -3,6 +3,7 @@
 #include "Cosmetics.hpp"
 #include <algorithm>
 #include <vector>
+#include <functional>
 
 // Menu entry animation (based on your video): the red panel flips in tilted and settles flat,
 // the title fades in, then the buttons come in one by one: left ones pop, right ones slide in from the right.
@@ -53,52 +54,52 @@ static void playSpryIntro(B* bg, T* title, std::vector<IntroItem> const& items) 
     }
 }
 
-// Blurry background: grab the scene into a small texture, shrink it again, then stretch it back
-// up with smoothing. A cheap blur with no shaders. Returns nullptr if anything goes wrong.
+// Blurry background: grab the whole screen, shrink it in two steps, then stretch it back up with
+// smoothing. A cheap blur with no shaders. Returns nullptr if anything goes wrong.
+static CCRenderTexture* shrinkTexture(CCRenderTexture* src, int srcW, int srcH, int w, int h) {
+    auto rt = CCRenderTexture::create(w, h);
+    if (!rt) return nullptr;
+    auto spr = CCSprite::createWithTexture(src->getSprite()->getTexture());
+    if (!spr) return nullptr;
+    spr->getTexture()->setAntiAliasTexParameters();      // smooth, not blocky
+    spr->setFlipY(true);
+    spr->setAnchorPoint(CCPoint(0.f, 0.f));
+    spr->setPosition(CCPoint(0.f, 0.f));
+    spr->setScaleX(static_cast<float>(w) / static_cast<float>(srcW));
+    spr->setScaleY(static_cast<float>(h) / static_cast<float>(srcH));
+    rt->beginWithClear(0.f, 0.f, 0.f, 1.f);
+    spr->visit();
+    rt->end();
+    return rt;
+}
+
 static CCSprite* makeBlurredScene() {
     auto dir = CCDirector::sharedDirector();
     auto scene = dir->getRunningScene();
     if (!scene) return nullptr;
     auto win = dir->getWinSize();
+    int fw = std::max(64, static_cast<int>(win.width));
+    int fh = std::max(36, static_cast<int>(win.height));
 
-    int w1 = std::max(32, static_cast<int>(win.width / 5.f));
-    int h1 = std::max(18, static_cast<int>(win.height / 5.f));
-    int w2 = std::max(12, w1 / 3);
-    int h2 = std::max(7, h1 / 3);
-
-    // pass 1: draw the whole scene shrunk into a small texture
-    auto rt1 = CCRenderTexture::create(w1, h1);
-    if (!rt1) return nullptr;
-    float sx = scene->getScaleX(), sy = scene->getScaleY();
-    scene->setScaleX(sx * static_cast<float>(w1) / win.width);
-    scene->setScaleY(sy * static_cast<float>(h1) / win.height);
-    rt1->beginWithClear(0.f, 0.f, 0.f, 1.f);
+    // 1) the screen at full size (the scene is NOT scaled or moved, so nothing can go missing)
+    auto full = CCRenderTexture::create(fw, fh);
+    if (!full) return nullptr;
+    full->beginWithClear(0.f, 0.f, 0.f, 1.f);
     scene->visit();
-    rt1->end();
-    scene->setScaleX(sx);
-    scene->setScaleY(sy);
+    full->end();
 
-    auto tex1 = rt1->getSprite()->getTexture();
-    tex1->setAntiAliasTexParameters();
+    // 2) shrink, 3) shrink again
+    int w1 = std::max(32, fw / 4), h1 = std::max(18, fh / 4);
+    int w2 = std::max(12, w1 / 3), h2 = std::max(7, h1 / 3);
+    auto small1 = shrinkTexture(full, fw, fh, w1, h1);
+    if (!small1) return nullptr;
+    auto small2 = shrinkTexture(small1, w1, h1, w2, h2);
+    if (!small2) return nullptr;
 
-    // pass 2: shrink that again
-    auto rt2 = CCRenderTexture::create(w2, h2);
-    if (!rt2) return nullptr;
-    auto tmp = CCSprite::createWithTexture(tex1);
-    tmp->setFlipY(true);
-    tmp->setAnchorPoint(CCPoint(0.f, 0.f));
-    tmp->setPosition(CCPoint(0.f, 0.f));
-    tmp->setScaleX(static_cast<float>(w2) / static_cast<float>(w1));
-    tmp->setScaleY(static_cast<float>(h2) / static_cast<float>(h1));
-    rt2->beginWithClear(0.f, 0.f, 0.f, 1.f);
-    tmp->visit();
-    rt2->end();
-
-    auto tex2 = rt2->getSprite()->getTexture();
-    tex2->setAntiAliasTexParameters();
-
-    // stretch the tiny texture back over the screen: smooth = blurry
-    auto spr = CCSprite::createWithTexture(tex2);
+    // 4) stretch the tiny picture over the screen: smooth = blurry
+    auto tex = small2->getSprite()->getTexture();
+    tex->setAntiAliasTexParameters();
+    auto spr = CCSprite::createWithTexture(tex);
     if (!spr) return nullptr;
     spr->setFlipY(true);
     spr->setAnchorPoint(CCPoint(0.f, 0.f));
@@ -129,7 +130,6 @@ namespace {
 
     CCNodeRGBA* buildSpryPanel() {
         auto panel = CCNodeRGBA::create();
-        panel->setCascadeOpacityEnabled(true);
         panel->setContentSize(CCSize(MENU_W, MENU_H));
 
         // outer frame: thin bright line, dark fill
@@ -213,8 +213,63 @@ namespace {
         };
         word("SPRY", true,  ccColor3B{25, 0, 0},   ccColor3B{150, 0, 0});
         word("HACK", false, ccColor3B{135, 0, 0},  ccColor3B{20, 0, 0});
+        node->setTag(spry::BOB_GROUP);
+        spry::bobNode(node, 2);          // both words and their shadows move together
         return node;
     }
+}
+
+// ---- a touch area you can drag in (used by the transparency bar and the key-position pad) ----
+namespace {
+class DragArea : public CCLayer {
+public:
+    std::function<bool(CCPoint)> onBegin;     // return true to grab the touch
+    std::function<void(CCPoint)> onMove;
+    std::function<void(CCPoint)> onEnd;
+
+    static DragArea* create(CCSize size) {
+        auto ret = new DragArea();
+        if (ret->init()) {
+            ret->setContentSize(size);
+            ret->setTouchEnabled(true);
+            ret->autorelease();
+            return ret;
+        }
+        delete ret;
+        return nullptr;
+    }
+
+    void registerWithTouchDispatcher() override {
+        // higher priority than the popup, so we get the touch first
+        CCDirector::sharedDirector()->getTouchDispatcher()->addTargetedDelegate(this, -520, true);
+    }
+
+    bool ccTouchBegan(CCTouch* t, CCEvent*) override {
+        CCPoint p = this->convertToNodeSpace(t->getLocation());
+        CCSize s = this->getContentSize();
+        if (p.x < 0.f || p.y < 0.f || p.x > s.width || p.y > s.height) return false;
+        m_grab = onBegin ? onBegin(p) : false;
+        return m_grab;
+    }
+    void ccTouchMoved(CCTouch* t, CCEvent*) override {
+        if (m_grab && onMove) onMove(this->convertToNodeSpace(t->getLocation()));
+    }
+    void ccTouchEnded(CCTouch* t, CCEvent*) override {
+        if (m_grab && onEnd) onEnd(this->convertToNodeSpace(t->getLocation()));
+        m_grab = false;
+    }
+    void ccTouchCancelled(CCTouch* t, CCEvent*) override {
+        if (m_grab && onEnd) onEnd(this->convertToNodeSpace(t->getLocation()));
+        m_grab = false;
+    }
+
+private:
+    bool m_grab = false;
+};
+
+constexpr float BAR_W = 230.f;     // transparency bar length
+constexpr float PAD_W = 260.f;     // key-position pad (a tiny copy of the screen)
+constexpr float PAD_H = 146.f;
 }
 
 // ======================= SpryMenu =======================
@@ -229,8 +284,21 @@ SpryMenu* SpryMenu::create() {
     return nullptr;
 }
 
+SpryMenu* SpryMenu::s_current = nullptr;
+
+SpryMenu::~SpryMenu() {
+    if (s_current == this) s_current = nullptr;
+}
+
+void SpryMenu::applyOpacity() {
+    auto o = static_cast<GLubyte>(std::clamp(spry::g_menuOpacity, 10, 100) * 255 / 100);
+    for (auto l : m_layers) l->setOpacity(o);
+    for (auto b : m_btnBgs) b->setOpacity(o);
+}
+
 bool SpryMenu::init() {
     if (!Popup::init(MENU_W, MENU_H)) return false;
+    s_current = this;
     m_noElasticity = true;     // turn off the default pop, we play our own entry animation below
 
     // blurry background (grabbed now, before this popup is on screen)
@@ -246,6 +314,11 @@ bool SpryMenu::init() {
     m_closeBtn->setEnabled(false);
 
     auto panel = buildSpryPanel();
+    if (auto kids = panel->getChildren()) {
+        for (auto k : CCArrayExt<CCNode*>(kids)) {
+            if (auto l = typeinfo_cast<CCLayerColor*>(k)) m_layers.push_back(l);
+        }
+    }
     panel->setAnchorPoint(CCPoint(0.5f, 0.5f));   // scale / rotate around the middle
     m_mainLayer->addChildAtPosition(panel, Anchor::Center);
     panel->setZOrder(-1);
@@ -274,19 +347,36 @@ bool SpryMenu::init() {
     m_buttonMenu->addChildAtPosition(player.item, Anchor::Center, {120.f,   4.f});
     m_buttonMenu->addChildAtPosition(fc.item,     Anchor::Center, {120.f, -33.f});
 
+    // Settings button (middle, bottom row)
+    auto settings = flatButton("Settings", 90.f, this, menu_selector(SpryMenu::onSettings));
+    m_buttonMenu->addChildAtPosition(settings.item, Anchor::Center, {-41.f, -57.f});
+
+    for (auto b : {hacks.bg, cosmic.bg, bot.bg, deco.bg, player.bg, fc.bg, settings.bg}) m_btnBgs.push_back(b);
+    this->applyOpacity();
+
     playSpryIntro(panel, title, {
         {hacks.item,  false},
         {cosmic.item, false},
         {bot.item,    false},
+        {settings.item, false},
         {deco.item,   true},
         {player.item, true},
         {fc.item,     true},
     });
 
+    // the panel fades in up to the saved transparency
+    auto target = static_cast<GLubyte>(std::clamp(spry::g_menuOpacity, 10, 100) * 255 / 100);
+    for (auto l : m_layers) {
+        l->setOpacity(0);
+        l->runAction(CCFadeTo::create(0.2f, target));
+    }
+
+    spry::bobAll(this);          // all the text goes up and down
     return true;
 }
 
 void SpryMenu::onCloseX(CCObject*) { this->keyBackClicked(); }
+void SpryMenu::onSettings(CCObject*) { SettingsPopup::create()->show(); }
 
 void SpryMenu::onHacks(CCObject*)  { HacksPopup::create()->show(); }
 void SpryMenu::onBot(CCObject*)    { BotPopup::create()->show(); }
@@ -294,6 +384,132 @@ void SpryMenu::onCosmic(CCObject*) { CosmicPopup::create()->show(); }
 void SpryMenu::onDecorate(CCObject*) { AutoDecoratePopup::create(nullptr)->show(); }
 void SpryMenu::onPlayer(CCObject*) { PlayerCosmeticsPopup::create()->show(); }
 void SpryMenu::onFrameCounter(CCObject*) { FrameCounterPopup::create()->show(); }
+
+// ======================= SettingsPopup =======================
+
+SettingsPopup* SettingsPopup::create() {
+    auto ret = new SettingsPopup();
+    if (ret->init()) {
+        ret->autorelease();
+        return ret;
+    }
+    delete ret;
+    return nullptr;
+}
+
+void SettingsPopup::setTransparency(int t) {
+    t = std::clamp(t, 0, 90);
+    spry::setMenuOpacity(100 - t);
+    float f = static_cast<float>(t) / 90.f;
+    m_barFill->setContentSize(CCSize(std::max(0.5f, BAR_W * f), 8.f));
+    m_thumb->setPositionX(BAR_W * f - 5.f + 10.f);
+    m_opLabel->setString(fmt::format("Menu Transparency: {}%", t).c_str());
+    m_opLabel->limitLabelWidth(280.f, 0.5f, 0.2f);
+    if (SpryMenu::s_current) SpryMenu::s_current->applyOpacity();      // live preview
+}
+
+bool SettingsPopup::init() {
+    if (!Popup::init(320.f, 330.f)) return false;
+    this->setTitle("Settings");
+    redStyle(m_title, m_bgSprite);
+
+    // ---- menu transparency + scroll bar ----
+    m_opLabel = CCLabelBMFont::create("Menu Transparency: 0%", "bigFont.fnt");
+    m_opLabel->setScale(0.5f);
+    m_mainLayer->addChildAtPosition(m_opLabel, Anchor::Center, {0.f, 118.f});
+
+    auto barBox = CCNode::create();
+    barBox->setContentSize(CCSize(BAR_W + 20.f, 30.f));
+    barBox->setAnchorPoint(CCPoint(0.5f, 0.5f));
+    auto track = CCLayerColor::create(ccc4(40, 0, 0, 255), BAR_W, 8.f);
+    track->setPosition(CCPoint(10.f, 11.f));
+    barBox->addChild(track);
+    m_barFill = CCLayerColor::create(ccc4(190, 20, 20, 255), BAR_W, 8.f);
+    m_barFill->setPosition(CCPoint(10.f, 11.f));
+    barBox->addChild(m_barFill);
+    m_thumb = CCLayerColor::create(ccc4(255, 90, 90, 255), 10.f, 24.f);
+    m_thumb->setPosition(CCPoint(5.f, 3.f));
+    barBox->addChild(m_thumb);
+
+    auto barArea = DragArea::create(CCSize(BAR_W + 20.f, 30.f));
+    auto setFromX = [this](float x) {
+        float f = std::clamp((x - 10.f) / BAR_W, 0.f, 1.f);
+        this->setTransparency(static_cast<int>(std::round(f * 90.f)));
+    };
+    barArea->onBegin = [setFromX](CCPoint p) { setFromX(p.x); return true; };
+    barArea->onMove = [setFromX](CCPoint p) { setFromX(p.x); };
+    barBox->addChild(barArea);
+    m_mainLayer->addChildAtPosition(barBox, Anchor::Center, {0.f, 92.f});
+    this->setTransparency(100 - spry::g_menuOpacity);
+
+    // ---- keystrokes on / off ----
+    auto ks = spry::makeRedButton(spry::onoff("Keystrokes", spry::g_keystrokes).c_str(), 250.f, this, menu_selector(SettingsPopup::onKeystrokes));
+    m_ksLabel = ks.label;
+    m_buttonMenu->addChildAtPosition(ks.item, Anchor::Center, {0.f, 52.f});
+
+    auto hint = CCLabelBMFont::create("Drag P1 / P2 to place them", "chatFont.fnt");
+    hint->setScale(0.7f);
+    hint->setColor({255, 200, 200});
+    m_mainLayer->addChildAtPosition(hint, Anchor::Center, {0.f, 26.f});
+
+    // ---- key position pad: a tiny copy of the screen ----
+    auto pad = CCNode::create();
+    pad->setContentSize(CCSize(PAD_W, PAD_H));
+    pad->setAnchorPoint(CCPoint(0.5f, 0.5f));
+    auto padLine = CCLayerColor::create(ccc4(140, 0, 0, 255), PAD_W + 4.f, PAD_H + 4.f);
+    padLine->setPosition(CCPoint(-2.f, -2.f));
+    pad->addChild(padLine);
+    auto padBg = CCLayerColor::create(ccc4(20, 0, 0, 255), PAD_W, PAD_H);
+    pad->addChild(padBg);
+
+    for (int i = 0; i < 2; ++i) {
+        auto key = CCNode::create();
+        auto box = CCDrawNode::create();
+        CCPoint sq[4] = {CCPoint(-9.f, -9.f), CCPoint(9.f, -9.f), CCPoint(9.f, 9.f), CCPoint(-9.f, 9.f)};
+        box->drawPolygon(sq, 4, ccc4f(0.f, 0.f, 0.f, 0.f), 1.5f, ccc4f(1.f, 1.f, 1.f, 1.f));
+        key->addChild(box);
+        auto lbl = CCLabelBMFont::create(i == 0 ? "P1" : "P2", "bigFont.fnt");
+        lbl->setScale(0.28f);
+        key->addChild(lbl);
+        CCPoint p = spry::keyPos(i);
+        key->setPosition(CCPoint(p.x * PAD_W, p.y * PAD_H));
+        pad->addChild(key, 2);
+        m_keys[i] = key;
+    }
+
+    auto padArea = DragArea::create(CCSize(PAD_W, PAD_H));
+    padArea->onBegin = [this](CCPoint p) {
+        m_drag = -1;
+        float best = 20.f;
+        for (int i = 0; i < 2; ++i) {
+            float d = ccpDistance(p, m_keys[i]->getPosition());
+            if (d < best) { best = d; m_drag = i; }
+        }
+        if (m_drag >= 0) m_keys[m_drag]->setPosition(CCPoint(std::clamp(p.x, 9.f, PAD_W - 9.f), std::clamp(p.y, 9.f, PAD_H - 9.f)));
+        return m_drag >= 0;
+    };
+    padArea->onMove = [this](CCPoint p) {
+        if (m_drag < 0) return;
+        m_keys[m_drag]->setPosition(CCPoint(std::clamp(p.x, 9.f, PAD_W - 9.f), std::clamp(p.y, 9.f, PAD_H - 9.f)));
+    };
+    padArea->onEnd = [this](CCPoint) {
+        if (m_drag < 0) return;
+        auto pos = m_keys[m_drag]->getPosition();
+        spry::setKeyPos(m_drag, pos.x / PAD_W, pos.y / PAD_H);
+        m_drag = -1;
+    };
+    pad->addChild(padArea, 3);
+    m_mainLayer->addChildAtPosition(pad, Anchor::Center, {0.f, -52.f});
+
+    spry::bobAll(this);
+    spry::bobNode(m_title);
+    return true;
+}
+
+void SettingsPopup::onKeystrokes(CCObject*) {
+    spry::setKeystrokes(!spry::g_keystrokes);
+    m_ksLabel->setString(spry::onoff("Keystrokes", spry::g_keystrokes).c_str());
+}
 
 // ======================= HacksPopup =======================
 
@@ -340,6 +556,8 @@ bool HacksPopup::init() {
     hint->setColor({255, 200, 200});
     m_mainLayer->addChildAtPosition(hint, Anchor::Center, {0.f, -65.f});
 
+    spry::bobAll(this);
+    spry::bobNode(m_title);
     return true;
 }
 
@@ -392,6 +610,8 @@ bool BotPopup::init() {
     m_mainLayer->addChildAtPosition(m_mode, Anchor::Center, {0.f, -65.f});
 
     this->refresh();
+    spry::bobAll(this);
+    spry::bobNode(m_title);
     return true;
 }
 
@@ -465,6 +685,8 @@ bool CosmicPopup::init() {
     auto reset = spry::makeRedButton("Reset Button Position", 230.f, this, menu_selector(CosmicPopup::onResetButton), spry::OFF_GRAY);
     m_buttonMenu->addChildAtPosition(reset.item, Anchor::Center, {0.f, -72.f});
 
+    spry::bobAll(this);
+    spry::bobNode(m_title);
     return true;
 }
 
@@ -528,6 +750,8 @@ bool FrameCounterPopup::init() {
         b.bg->addChild(dot);
         m_dots[idx] = dot;
     }
+    spry::bobAll(this);
+    spry::bobNode(m_title);
     return true;
 }
 
@@ -588,6 +812,8 @@ bool PlayerCosmeticsPopup::init() {
     m_mainLayer->addChildAtPosition(m_status, Anchor::Center, {0.f, -106.f});
 
     this->refresh();
+    spry::bobAll(this);
+    spry::bobNode(m_title);
     return true;
 }
 
@@ -690,6 +916,8 @@ bool AutoDecoratePopup::init(GJGameLevel* preselected) {
     m_mainLayer->addChildAtPosition(m_status, Anchor::Center, {0.f, -97.f});
 
     this->refresh();
+    spry::bobAll(this);
+    spry::bobNode(m_title);
     return true;
 }
 

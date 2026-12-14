@@ -32,6 +32,19 @@ namespace spry {
     inline int   g_fabOpacity  = 100;     // opacity of the round S button, 1..100
     inline bool  g_fabReset    = false;   // set to true to snap the S button back to its default spot
 
+    // ---- settings ----
+    inline int  g_menuOpacity = 100;      // how solid the Spry menu is, 10..100
+    inline bool g_keystrokes  = false;    // show the P1 / P2 key squares in levels
+    void setMenuOpacity(int v);           // clamped to 10 .. 100
+    void setKeystrokes(bool v);
+    CCPoint keyPos(int idx);              // saved spot of key square 0 (P1) / 1 (P2), each value 0..1
+    void setKeyPos(int idx, float nx, float ny);
+
+    // ---- text that goes up and down ----
+    constexpr int BOB_GROUP = 7701;       // tag a node with this to bob it as one piece
+    void bobNode(CCNode* n, int seed = 0);
+    void bobAll(CCNode* root);            // every label under root goes up and down
+
     void loadState();                 // called once when the mod loads
     void setNoclip(bool v);
     void setSpeedOn(bool v);

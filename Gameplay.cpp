@@ -5,6 +5,7 @@
 #include <Geode/modify/CCScheduler.hpp>
 #include <Geode/modify/CCParticleSystemQuad.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <vector>
 #include "Common.hpp"
@@ -47,6 +48,65 @@ static ccColor3B hsv(float h) {
     return {static_cast<GLubyte>(r * 255), static_cast<GLubyte>(g * 255), static_cast<GLubyte>(b * 255)};
 }
 
+static int  s_tick = 0;                  // 0 / 1: which physics tick of the step we are in (for the bot)
+static bool s_keyDown[2] = {false, false};
+
+// ---- Keystrokes: two outlined squares, P1 and P2. Idle = white outline, empty inside.
+// Pressed = glows white inside and the outline turns black. ----
+static void drawKey(CCNode* key, bool down) {
+    auto box = static_cast<CCDrawNode*>(key->getChildByTag(1));
+    auto lbl = static_cast<CCLabelBMFont*>(key->getChildByTag(2));
+    if (!box || !lbl) return;
+    constexpr float S = 34.f;
+    auto square = [](float half) {
+        return std::array<CCPoint, 4>{CCPoint(-half, -half), CCPoint(half, -half), CCPoint(half, half), CCPoint(-half, half)};
+    };
+    box->clear();
+    if (down) {
+        for (float extra : {10.f, 6.f, 3.f}) {            // soft white glow around the square
+            auto g = square(S / 2.f + extra);
+            box->drawPolygon(g.data(), 4, ccc4f(1.f, 1.f, 1.f, 0.14f), 0.f, ccc4f(1.f, 1.f, 1.f, 0.f));
+        }
+        auto p = square(S / 2.f);
+        box->drawPolygon(p.data(), 4, ccc4f(1.f, 1.f, 1.f, 1.f), 2.f, ccc4f(0.f, 0.f, 0.f, 1.f));
+        lbl->setColor(ccColor3B{0, 0, 0});
+    } else {
+        auto p = square(S / 2.f);
+        box->drawPolygon(p.data(), 4, ccc4f(0.f, 0.f, 0.f, 0.f), 2.f, ccc4f(1.f, 1.f, 1.f, 1.f));
+        lbl->setColor(ccColor3B{255, 255, 255});
+    }
+}
+
+static void setKey(PlayLayer* pl, int idx, bool down) {
+    s_keyDown[idx] = down;
+    if (auto root = pl->getChildByID("keystrokes"_spr)) {
+        if (auto key = root->getChildByTag(10 + idx)) drawKey(key, down);
+    }
+}
+
+static void buildKeystrokes(CCNode* parent) {
+    auto win = CCDirector::sharedDirector()->getWinSize();
+    auto root = CCNode::create();
+    root->setID("keystrokes"_spr);
+    for (int i = 0; i < 2; ++i) {
+        auto key = CCNode::create();
+        key->setTag(10 + i);
+        auto box = CCDrawNode::create();
+        box->setTag(1);
+        key->addChild(box);
+        auto lbl = CCLabelBMFont::create(i == 0 ? "P1" : "P2", "bigFont.fnt");
+        lbl->setTag(2);
+        lbl->setScale(0.5f);
+        key->addChild(lbl);
+        CCPoint p = spry::keyPos(i);
+        key->setPosition(CCPoint(p.x * win.width, p.y * win.height));
+        drawKey(key, false);
+        root->addChild(key);
+    }
+    spry::bobAll(root);
+    parent->addChild(root, 1000);
+}
+
 // The frame counter list in the top-left, like the Jade-counter style: 1 at the top down to 9-12,
 // a colored label on the left, the click count on the right in the same color, and a hollow orange
 // ring around the count of every row that dings.
@@ -87,7 +147,9 @@ static void buildFrameCounter(CCNode* parent) {
         ring->setTag(200 + idx);
         ring->setVisible(((mask >> idx) & 1) != 0);
         root->addChild(ring);
+        spry::bobNode(ring, idx);        // the ring goes up and down with its number
     }
+    spry::bobAll(root);                  // all the text goes up and down
     parent->addChild(root, 1000);
 }
 
@@ -103,6 +165,8 @@ class $modify(SpryPlayLayer, PlayLayer) {
         auto win = CCDirector::sharedDirector()->getWinSize();
 
         if (spry::frameCounterOn()) buildFrameCounter(this);
+        s_keyDown[0] = s_keyDown[1] = false;
+        if (spry::g_keystrokes) buildKeystrokes(this);
 
         auto mode = spry::bot::mode();
         if (mode != spry::bot::Mode::Idle) {
@@ -112,6 +176,7 @@ class $modify(SpryPlayLayer, PlayLayer) {
             tag->setScale(0.5f);
             tag->setColor(mode == spry::bot::Mode::Recording ? spry::BRIGHT_RED : ccColor3B{120, 255, 120});
             this->addChild(tag, 1000);
+            spry::bobNode(tag, 3);
         }
         return true;
     }
@@ -181,6 +246,13 @@ class $modify(SpryPlayLayer, PlayLayer) {
     void resetLevel() {
         PlayLayer::resetLevel();
         spry::bot::onReset(m_gameState.m_currentProgress);
+        for (int i = 0; i < 2; ++i) setKey(this, i, false);
+    }
+
+    // The level finished: the replay is over, so the user's clicks work again
+    void levelComplete() {
+        PlayLayer::levelComplete();
+        spry::bot::onLevelEnd();
     }
 
     // Noclip: survive spikes and walls
@@ -193,9 +265,18 @@ class $modify(SpryPlayLayer, PlayLayer) {
 // ================= Frame counter: count the click on its row, ding on circled rows =================
 class $modify(SpryPlayer, PlayerObject) {
     bool pushButton(PlayerButton button) {
+        auto pl = PlayLayer::get();
+        bool isPlayer = pl && (this == pl->m_player1 || this == pl->m_player2);
+
+        // while a replay runs the bot owns the controls: the user's taps do nothing
+        if (isPlayer && spry::bot::blocksUser()) return false;
+
         bool ret = PlayerObject::pushButton(button);
 
-        auto pl = PlayLayer::get();
+        if (isPlayer && button == PlayerButton::Jump && spry::g_keystrokes) {
+            setKey(pl, this == pl->m_player1 ? 0 : 1, true);
+        }
+
         if (pl && spry::frameCounterOn() && button == PlayerButton::Jump && this == pl->m_player1) {
             int idx = spry::frameBucket(s_frame);
             ++s_counts[idx];
@@ -206,15 +287,31 @@ class $modify(SpryPlayer, PlayerObject) {
                 }
                 if (auto dot = root->getChildByTag(200 + idx)) {
                     if (dot->isVisible()) {
-                        dot->stopAllActions();
+                        dot->stopActionByTag(5);             // only stop the pulse, not the up/down bob
                         dot->setScale(1.8f);
-                        dot->runAction(CCScaleTo::create(0.2f, 1.f));
+                        auto pulse = CCScaleTo::create(0.2f, 1.f);
+                        pulse->setTag(5);
+                        dot->runAction(pulse);
                     }
                 }
             }
             if (((spry::dingMask() >> idx) & 1) != 0) {
                 FMODAudioEngine::sharedEngine()->playEffect("counter003.ogg");
             }
+        }
+        return ret;
+    }
+
+    bool releaseButton(PlayerButton button) {
+        auto pl = PlayLayer::get();
+        bool isPlayer = pl && (this == pl->m_player1 || this == pl->m_player2);
+
+        if (isPlayer && spry::bot::blocksUser()) return false;   // can't let go of the bot's hold either
+
+        bool ret = PlayerObject::releaseButton(button);
+
+        if (isPlayer && button == PlayerButton::Jump && spry::g_keystrokes) {
+            setKey(pl, this == pl->m_player1 ? 0 : 1, false);
         }
         return ret;
     }
@@ -233,10 +330,11 @@ class $modify(SpryBase, GJBaseGameLayer) {
     void processCommands(float dt, bool isHalfTick, bool isLastTick) {
         GJBaseGameLayer* self = this;
         GJBaseGameLayer* pl = PlayLayer::get();
+        s_tick = isHalfTick ? 1 : 0;       // remember which tick this is, so clicks land on the exact same one
         if (self == pl && spry::bot::mode() == spry::bot::Mode::Playing) {
             spry::bot::Input in;
             int frame = m_gameState.m_currentProgress;
-            while (spry::bot::popDue(frame, in)) {
+            while (spry::bot::popDue(frame, s_tick, in)) {
                 spry::bot::setInjecting(true);
                 this->handleButton(in.down, in.button, in.p1);
                 spry::bot::setInjecting(false);
@@ -252,7 +350,7 @@ class $modify(SpryBase, GJBaseGameLayer) {
             auto mode = spry::bot::mode();
             if (mode == spry::bot::Mode::Playing) return; // bot is in control, ignore real clicks
             if (mode == spry::bot::Mode::Recording) {
-                spry::bot::recordButton(m_gameState.m_currentProgress, down, button, isPlayer1);
+                spry::bot::recordButton(m_gameState.m_currentProgress, down, button, isPlayer1, s_tick);
             }
         }
         GJBaseGameLayer::handleButton(down, button, isPlayer1);

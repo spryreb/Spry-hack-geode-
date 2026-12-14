@@ -17,9 +17,9 @@ namespace {
 
     void save(Data const& d) {
         std::ostringstream f;
-        f << "SBOT1\n" << d.levelKey << '\n' << d.levelName << '\n';
+        f << "SBOT2\n" << d.levelKey << '\n' << d.levelName << '\n';
         for (auto const& i : d.inputs) {
-            f << i.frame << ' ' << (i.down ? 1 : 0) << ' ' << i.button << ' ' << (i.p1 ? 1 : 0) << '\n';
+            f << i.frame << ' ' << (i.down ? 1 : 0) << ' ' << i.button << ' ' << (i.p1 ? 1 : 0) << ' ' << i.half << '\n';
         }
         Mod::get()->setSavedValue<std::string>("last-bot", f.str());
     }
@@ -32,13 +32,14 @@ namespace {
         std::istringstream f(text);
         std::string magic;
         std::getline(f, magic);
-        if (magic != "SBOT1") return;
+        if (magic != "SBOT1" && magic != "SBOT2") return;
+        bool hasHalf = (magic == "SBOT2");
         Data d;
         std::getline(f, d.levelKey);
         std::getline(f, d.levelName);
-        int fr, dn, bt, p1;
-        while (f >> fr >> dn >> bt >> p1) {
-            d.inputs.push_back({fr, dn != 0, bt, p1 != 0});
+        int fr, dn, bt, p1, hf = -1;
+        while (f >> fr >> dn >> bt >> p1 && (!hasHalf || (f >> hf))) {
+            d.inputs.push_back({fr, dn != 0, bt, p1 != 0, hasHalf ? hf : -1});
             d.lastFrame = std::max(d.lastFrame, fr);
         }
         g_last = std::move(d);
@@ -126,16 +127,28 @@ void onReset(int frame) {
     }
 }
 
-void recordButton(int frame, bool down, int button, bool p1) {
+void recordButton(int frame, bool down, int button, bool p1, int tick) {
     if (g_mode != Mode::Recording) return;
-    g_cur.inputs.push_back({frame, down, button, p1});
+    g_cur.inputs.push_back({frame, down, button, p1, tick});
     g_cur.lastFrame = std::max(g_cur.lastFrame, frame);
 }
 
-bool popDue(int frame, Input& out) {
+// An input is due on the SAME physics tick it was recorded on (same step, same half-tick), so the
+// replay clicks at exactly the moment the recording did. If that exact tick never comes (for example
+// the TPS changed), it fires on the next step instead of being lost.
+bool popDue(int frame, int tick, Input& out) {
     if (g_mode != Mode::Playing || g_idx >= g_last.inputs.size()) return false;
-    if (g_last.inputs[g_idx].frame > frame) return false;
-    out = g_last.inputs[g_idx++];
+    auto const& n = g_last.inputs[g_idx];
+    bool due = n.frame < frame || (n.frame == frame && (n.half < 0 || n.half == tick));
+    if (!due) return false;
+    out = n;
+    ++g_idx;
     return true;
+}
+
+bool blocksUser() { return g_mode == Mode::Playing && !g_inject; }
+
+void onLevelEnd() {
+    if (g_mode == Mode::Playing) g_mode = Mode::Idle;
 }
 }
