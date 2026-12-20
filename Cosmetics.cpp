@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <sstream>
 #include <vector>
 
 namespace spry::cosmetics {
@@ -11,6 +12,10 @@ namespace {
     std::map<int, CCTexture2D*> g_tex;
     std::map<int, bool> g_loaded;
     int g_stamp = 0;
+    std::map<int, Look> g_look;
+    std::map<int, bool> g_lookLoaded;
+
+    std::string lookKey(int c) { return "look-" + std::to_string(c); }
 
     std::string saveKey(int c) { return "icon-" + std::to_string(c); }
 
@@ -83,6 +88,7 @@ namespace {
         Mod::get()->setSavedValue<std::string>(saveKey(cat), b64enc(bytes));
         g_tex[cat] = tex;
         g_loaded[cat] = true;
+        resetLook(cat);                      // a new PNG starts with the default scale / crop / layer
         return "";
     }
 }
@@ -103,7 +109,41 @@ void clear(int cat) {
     Mod::get()->setSavedValue<std::string>(saveKey(cat), "");
     g_tex[cat] = nullptr;
     g_loaded[cat] = true;
+    resetLook(cat);
 }
+
+Look look(int cat) {
+    if (cat < 0 || cat >= COUNT) return Look{};
+    if (!g_lookLoaded[cat]) {                // read the saved look only once
+        g_lookLoaded[cat] = true;
+        auto saved = Mod::get()->getSavedValue<std::string>(lookKey(cat), "");
+        if (!saved.empty()) {
+            std::istringstream f(saved);
+            Look l;
+            if (f >> l.scale >> l.cropL >> l.cropR >> l.cropT >> l.cropB >> l.layer) g_look[cat] = l;
+        }
+    }
+    auto it = g_look.find(cat);
+    return it == g_look.end() ? Look{} : it->second;
+}
+
+void setLook(int cat, Look const& in) {
+    if (cat < 0 || cat >= COUNT) return;
+    Look l = in;
+    l.scale = std::clamp(l.scale, 0.2f, 2.0f);
+    l.cropL = std::clamp(l.cropL, 0.f, 0.9f);
+    l.cropR = std::clamp(l.cropR, 0.f, 0.9f);
+    l.cropT = std::clamp(l.cropT, 0.f, 0.9f);
+    l.cropB = std::clamp(l.cropB, 0.f, 0.9f);
+    l.layer = std::clamp(l.layer, 0, 4);
+    g_look[cat] = l;
+    g_lookLoaded[cat] = true;
+    std::ostringstream f;
+    f << l.scale << ' ' << l.cropL << ' ' << l.cropR << ' ' << l.cropT << ' ' << l.cropB << ' ' << l.layer;
+    Mod::get()->setSavedValue<std::string>(lookKey(cat), f.str());
+}
+
+void resetLook(int cat) { setLook(cat, Look{}); }
 
 int categoryOf(PlayerObject* p) {
     if (!p) return -1;

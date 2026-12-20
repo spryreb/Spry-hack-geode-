@@ -1,4 +1,12 @@
+# v1.4.0
+- Bot: a bar with all your replays - every recording is saved, pick one to play, delete the ones you don't want
+- Bot: the line you drew while recording is saved and drawn in the level while the bot plays (orange dots = clicks), and shown as a small picture in the Bot tab
+- Hacks: Unlock All Icons
+
 # v1.3.0
+- Player Cosmetics: the picked PNG is shown in a preview card (category name above the image)
+- Player Cosmetics: pencil button opens an editor - scale, crop (left / right / top / bottom), and layer (Default, L1-L4), with the hitbox shown
+- Fixed: ship / ufo / robot / swing / spider PNG now flips when gravity flips (upside down)
 - All text in the mod now floats up and down
 - Menu background blur fixed (it was coming out black)
 - New Settings button: menu transparency bar, Keystrokes on/off, and drag-to-place P1 / P2 key squares

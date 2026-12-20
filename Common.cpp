@@ -28,6 +28,7 @@ namespace spry {
         g_fabOpacity  = std::clamp(m->getSavedValue<int>("fab-opacity", 100), 1, 100);
         g_menuOpacity = std::clamp(m->getSavedValue<int>("menu-opacity", 100), 10, 100);
         g_keystrokes  = m->getSavedValue<bool>("keystrokes", false);
+        g_unlockAll   = m->getSavedValue<bool>("unlock-all", false);
     }
 
     void setNoclip(bool v)      { g_noclip = v;      Mod::get()->setSavedValue<bool>("noclip", v); }
@@ -42,6 +43,7 @@ namespace spry {
         g_menuOpacity = std::clamp(v, 10, 100);
         Mod::get()->setSavedValue<int>("menu-opacity", g_menuOpacity);
     }
+    void setUnlockAll(bool v) { g_unlockAll = v; Mod::get()->setSavedValue<bool>("unlock-all", v); }
     void setKeystrokes(bool v) { g_keystrokes = v; Mod::get()->setSavedValue<bool>("keystrokes", v); }
 
     CCPoint keyPos(int idx) {

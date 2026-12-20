@@ -35,6 +35,8 @@ namespace spry {
     // ---- settings ----
     inline int  g_menuOpacity = 100;      // how solid the Spry menu is, 10..100
     inline bool g_keystrokes  = false;    // show the P1 / P2 key squares in levels
+    inline bool g_unlockAll   = false;    // every icon / colour counts as unlocked
+    void setUnlockAll(bool v);
     void setMenuOpacity(int v);           // clamped to 10 .. 100
     void setKeystrokes(bool v);
     CCPoint keyPos(int idx);              // saved spot of key square 0 (P1) / 1 (P2), each value 0..1

@@ -1,48 +1,181 @@
 #include "Bot.hpp"
 #include <sstream>
+#include <iomanip>
 #include <algorithm>
 
 namespace spry::bot {
 namespace {
+    constexpr int    MAX_REPLAYS = 30;
+    constexpr int    PATH_STEP   = 6;        // one path point every 6 physics steps
+    constexpr size_t MAX_PATH    = 12000;
+
     Mode   g_mode = Mode::Idle;
-    Data   g_cur;
-    Data   g_last;
-    bool   g_lastLoaded = false;
+    Data   g_cur;                            // what is being recorded
+    Data   g_play;                           // the replay that is playing
     size_t g_idx = 0;
     bool   g_inject = false;
+
+    std::vector<Meta> g_list;
+    bool g_loaded = false;
+    int  g_sel = 0;
+    int  g_nextId = 1;
+
+    Data g_cache;                            // last replay read for the preview
+    int  g_cacheId = 0;
 
     int clicks(Data const& d) {
         return static_cast<int>(std::count_if(d.inputs.begin(), d.inputs.end(), [](Input const& i) { return i.down; }));
     }
 
-    void save(Data const& d) {
+    std::string clean(std::string s) {
+        for (auto& ch : s) if (ch == '\t' || ch == '\n' || ch == '\r') ch = ' ';
+        return s;
+    }
+
+    std::vector<std::string> split(std::string const& s, char sep) {
+        std::vector<std::string> out;
+        std::string cur;
+        for (char c : s) {
+            if (c == sep) { out.push_back(cur); cur.clear(); }
+            else cur += c;
+        }
+        out.push_back(cur);
+        return out;
+    }
+
+    std::string dataKey(int id) { return "bot-data-" + std::to_string(id); }
+
+    std::string serialize(Data const& d) {
         std::ostringstream f;
-        f << "SBOT2\n" << d.levelKey << '\n' << d.levelName << '\n';
+        f << "SBOT3\n" << clean(d.levelKey) << '\n' << clean(d.levelName) << '\n';
+        f << d.inputs.size() << '\n';
         for (auto const& i : d.inputs) {
             f << i.frame << ' ' << (i.down ? 1 : 0) << ' ' << i.button << ' ' << (i.p1 ? 1 : 0) << ' ' << i.half << '\n';
         }
-        Mod::get()->setSavedValue<std::string>("last-bot", f.str());
+        f << d.path.size() << '\n';
+        f << std::fixed << std::setprecision(1);
+        for (auto const& p : d.path) f << p.frame << ' ' << p.x << ' ' << p.y << '\n';
+        return f.str();
     }
 
-    void load() {
-        if (g_lastLoaded) return;
-        g_lastLoaded = true;
-        auto text = Mod::get()->getSavedValue<std::string>("last-bot", "");
-        if (text.empty()) return;
+    bool parse(std::string const& text, Data& out) {
         std::istringstream f(text);
         std::string magic;
         std::getline(f, magic);
-        if (magic != "SBOT1" && magic != "SBOT2") return;
-        bool hasHalf = (magic == "SBOT2");
         Data d;
-        std::getline(f, d.levelKey);
-        std::getline(f, d.levelName);
-        int fr, dn, bt, p1, hf = -1;
-        while (f >> fr >> dn >> bt >> p1 && (!hasHalf || (f >> hf))) {
-            d.inputs.push_back({fr, dn != 0, bt, p1 != 0, hasHalf ? hf : -1});
-            d.lastFrame = std::max(d.lastFrame, fr);
+        if (magic == "SBOT3") {
+            std::getline(f, d.levelKey);
+            std::getline(f, d.levelName);
+            size_t n = 0;
+            if (!(f >> n)) return false;
+            for (size_t k = 0; k < n; ++k) {
+                int fr, dn, bt, p1, hf;
+                if (!(f >> fr >> dn >> bt >> p1 >> hf)) return false;
+                d.inputs.push_back({fr, dn != 0, bt, p1 != 0, hf});
+                d.lastFrame = std::max(d.lastFrame, fr);
+            }
+            size_t m = 0;
+            if (f >> m) {
+                for (size_t k = 0; k < m; ++k) {
+                    int fr; float x, y;
+                    if (!(f >> fr >> x >> y)) break;
+                    d.path.push_back({fr, x, y});
+                }
+            }
+        } else if (magic == "SBOT1" || magic == "SBOT2") {       // old single-bot saves
+            bool hasHalf = (magic == "SBOT2");
+            std::getline(f, d.levelKey);
+            std::getline(f, d.levelName);
+            int fr, dn, bt, p1, hf = -1;
+            while (f >> fr >> dn >> bt >> p1 && (!hasHalf || (f >> hf))) {
+                d.inputs.push_back({fr, dn != 0, bt, p1 != 0, hasHalf ? hf : -1});
+                d.lastFrame = std::max(d.lastFrame, fr);
+            }
+        } else {
+            return false;
         }
-        g_last = std::move(d);
+        out = std::move(d);
+        return true;
+    }
+
+    bool loadData(int id, Data& out) {
+        auto text = Mod::get()->getSavedValue<std::string>(dataKey(id), "");
+        return !text.empty() && parse(text, out);
+    }
+
+    void saveIndex() {
+        std::ostringstream f;
+        for (auto const& m : g_list) {
+            f << m.id << '\t' << clean(m.name) << '\t' << clean(m.levelName) << '\t' << m.clicks << '\t' << m.frames << '\n';
+        }
+        auto mod = Mod::get();
+        mod->setSavedValue<std::string>("bot-index", f.str());
+        mod->setSavedValue<int>("bot-sel", g_sel);
+        mod->setSavedValue<int>("bot-next-id", g_nextId);
+    }
+
+    // saves a finished recording as a new replay and picks it
+    int addReplay(Data d) {
+        while (d.path.size() > MAX_PATH) {               // keep the saved line small
+            std::vector<PathPoint> thin;
+            for (size_t i = 0; i < d.path.size(); i += 2) thin.push_back(d.path[i]);
+            d.path.swap(thin);
+        }
+        Meta m;
+        m.id = g_nextId++;
+        m.levelName = d.levelName;
+        m.name = fmt::format("{} #{}", d.levelName.empty() ? std::string("Replay") : d.levelName, m.id);
+        m.clicks = clicks(d);
+        m.frames = d.lastFrame;
+        Mod::get()->setSavedValue<std::string>(dataKey(m.id), serialize(d));
+        g_list.insert(g_list.begin(), m);
+        while (static_cast<int>(g_list.size()) > MAX_REPLAYS) {          // drop the oldest
+            Mod::get()->setSavedValue<std::string>(dataKey(g_list.back().id), "");
+            g_list.pop_back();
+        }
+        g_sel = m.id;
+        saveIndex();
+        return m.id;
+    }
+
+    void ensureLoaded() {
+        if (g_loaded) return;
+        g_loaded = true;
+        auto mod = Mod::get();
+        g_sel = mod->getSavedValue<int>("bot-sel", 0);
+        g_nextId = std::max(1, mod->getSavedValue<int>("bot-next-id", 1));
+
+        std::istringstream f(mod->getSavedValue<std::string>("bot-index", ""));
+        std::string line;
+        while (std::getline(f, line)) {
+            auto parts = split(line, '\t');
+            if (parts.size() < 5) continue;
+            Meta m;
+            m.id = std::atoi(parts[0].c_str());
+            m.name = parts[1];
+            m.levelName = parts[2];
+            m.clicks = std::atoi(parts[3].c_str());
+            m.frames = std::atoi(parts[4].c_str());
+            if (m.id > 0) g_list.push_back(m);
+        }
+
+        // the old single "last bot" becomes the first replay in the list
+        if (g_list.empty()) {
+            auto old = mod->getSavedValue<std::string>("last-bot", "");
+            Data d;
+            if (!old.empty() && parse(old, d) && !d.inputs.empty()) {
+                addReplay(d);
+                mod->setSavedValue<std::string>("last-bot", "");
+            }
+        }
+
+        bool found = std::any_of(g_list.begin(), g_list.end(), [](Meta const& m) { return m.id == g_sel; });
+        if (!found) g_sel = g_list.empty() ? 0 : g_list.front().id;
+    }
+
+    Meta const* metaOf(int id) {
+        for (auto const& m : g_list) if (m.id == id) return &m;
+        return nullptr;
     }
 
     std::string keyFor(GJGameLevel* l) {
@@ -62,12 +195,15 @@ std::string armRecord() {
 
 std::string done() {
     if (g_mode == Mode::Recording) {
+        ensureLoaded();
         g_mode = Mode::Idle;
         if (g_cur.inputs.empty()) return "Nothing was recorded.";
-        g_last = g_cur;
-        g_lastLoaded = true;
-        save(g_last);
-        return fmt::format("Saved your bot ({} clicks).", clicks(g_last));
+        int n = clicks(g_cur);
+        bool hasLine = g_cur.path.size() >= 2;
+        int id = addReplay(g_cur);
+        g_cur = Data{};
+        auto m = metaOf(id);
+        return fmt::format("Saved '{}' ({} clicks{}).", m ? m->name : std::string("replay"), n, hasLine ? ", line recorded" : "");
     }
     if (g_mode == Mode::Playing) {
         g_mode = Mode::Idle;
@@ -77,28 +213,77 @@ std::string done() {
 }
 
 std::string armPlay() {
-    load();
+    ensureLoaded();
     if (g_mode == Mode::Recording) return "Press Done before Play.";
-    if (g_last.inputs.empty()) return "No recorded bot yet. Press Record first.";
+    if (g_list.empty()) return "No recorded bot yet. Press Record first.";
+    Data d;
+    if (g_sel == 0 || !loadData(g_sel, d)) return "Pick a replay from the list first.";
+    g_play = std::move(d);
     g_mode = Mode::Playing;
     g_idx = 0;
-    return "Play armed. Now open the level!";
+    auto m = metaOf(g_sel);
+    return fmt::format("Play armed: {}. Now open the level!", m ? m->name : std::string("replay"));
+}
+
+std::vector<Meta> list() {
+    ensureLoaded();
+    return g_list;
+}
+
+int selected() {
+    ensureLoaded();
+    return g_sel;
+}
+
+void select(int id) {
+    ensureLoaded();
+    if (!metaOf(id)) return;
+    g_sel = id;
+    saveIndex();
+}
+
+std::string remove(int id) {
+    ensureLoaded();
+    auto m = metaOf(id);
+    if (!m) return "Nothing selected.";
+    std::string name = m->name;
+    Mod::get()->setSavedValue<std::string>(dataKey(id), "");
+    g_list.erase(std::remove_if(g_list.begin(), g_list.end(), [id](Meta const& x) { return x.id == id; }), g_list.end());
+    if (g_sel == id) g_sel = g_list.empty() ? 0 : g_list.front().id;
+    if (g_cacheId == id) g_cacheId = 0;
+    saveIndex();
+    return fmt::format("Deleted '{}'.", name);
+}
+
+std::vector<PathPoint> pathOf(int id) {
+    ensureLoaded();
+    if (id <= 0) return {};
+    if (id != g_cacheId) {
+        Data d;
+        if (!loadData(id, d)) return {};
+        g_cache = std::move(d);
+        g_cacheId = id;
+    }
+    return g_cache.path;
 }
 
 bool hasLast() {
-    load();
-    return !g_last.inputs.empty();
+    ensureLoaded();
+    return !g_list.empty();
 }
 
 std::string summary() {
-    if (!hasLast()) return "Last bot: none yet";
-    return fmt::format("Last bot: {} ({} clicks)", g_last.levelName, clicks(g_last));
+    ensureLoaded();
+    auto m = metaOf(g_sel);
+    if (!m) return "No replays yet";
+    return fmt::format("{} ({} clicks)", m->name, m->clicks);
 }
 
 std::string details() {
-    if (!hasLast()) return "You haven't recorded a bot yet.\n\nPress Record, play a level, then press Done.";
-    return fmt::format("Level: {}\nClicks: {}\nLength: {} frames (~{:.1f}s)",
-                       g_last.levelName, clicks(g_last), g_last.lastFrame, g_last.lastFrame / 240.f);
+    ensureLoaded();
+    auto m = metaOf(g_sel);
+    if (!m) return "You haven't recorded a bot yet.\n\nPress Record, play a level, then press Done.";
+    return fmt::format("Level: {}\nClicks: {}\nLength: {} frames (~{:.1f}s)", m->levelName, m->clicks, m->frames, m->frames / 240.f);
 }
 
 void onLevelStart(GJGameLevel* level) {
@@ -108,7 +293,7 @@ void onLevelStart(GJGameLevel* level) {
         g_cur.levelKey = keyFor(level);
         g_cur.levelName = std::string(level->m_levelName);
     } else if (g_mode == Mode::Playing) {
-        if (g_last.levelKey == keyFor(level)) {
+        if (g_play.levelKey == keyFor(level)) {
             g_idx = 0;
         } else {
             g_mode = Mode::Idle;
@@ -120,10 +305,11 @@ void onLevelStart(GJGameLevel* level) {
 void onReset(int frame) {
     if (g_mode == Mode::Recording) {
         std::erase_if(g_cur.inputs, [&](Input const& i) { return i.frame >= frame; });
+        std::erase_if(g_cur.path, [&](PathPoint const& p) { return p.frame >= frame; });
     } else if (g_mode == Mode::Playing) {
-        auto it = std::lower_bound(g_last.inputs.begin(), g_last.inputs.end(), frame,
+        auto it = std::lower_bound(g_play.inputs.begin(), g_play.inputs.end(), frame,
                                    [](Input const& i, int f) { return i.frame < f; });
-        g_idx = static_cast<size_t>(it - g_last.inputs.begin());
+        g_idx = static_cast<size_t>(it - g_play.inputs.begin());
     }
 }
 
@@ -133,12 +319,19 @@ void recordButton(int frame, bool down, int button, bool p1, int tick) {
     g_cur.lastFrame = std::max(g_cur.lastFrame, frame);
 }
 
+void recordPos(int frame, float x, float y) {
+    if (g_mode != Mode::Recording || g_cur.path.size() >= 20000) return;
+    if (!g_cur.path.empty() && frame - g_cur.path.back().frame < PATH_STEP) return;
+    g_cur.path.push_back({frame, x, y});
+    g_cur.lastFrame = std::max(g_cur.lastFrame, frame);
+}
+
 // An input is due on the SAME physics tick it was recorded on (same step, same half-tick), so the
 // replay clicks at exactly the moment the recording did. If that exact tick never comes (for example
 // the TPS changed), it fires on the next step instead of being lost.
 bool popDue(int frame, int tick, Input& out) {
-    if (g_mode != Mode::Playing || g_idx >= g_last.inputs.size()) return false;
-    auto const& n = g_last.inputs[g_idx];
+    if (g_mode != Mode::Playing || g_idx >= g_play.inputs.size()) return false;
+    auto const& n = g_play.inputs[g_idx];
     bool due = n.frame < frame || (n.frame == frame && (n.half < 0 || n.half == tick));
     if (!due) return false;
     out = n;
@@ -151,4 +344,7 @@ bool blocksUser() { return g_mode == Mode::Playing && !g_inject; }
 void onLevelEnd() {
     if (g_mode == Mode::Playing) g_mode = Mode::Idle;
 }
+
+std::vector<PathPoint> const& playPath() { return g_play.path; }
+std::vector<Input> const& playInputs() { return g_play.inputs; }
 }

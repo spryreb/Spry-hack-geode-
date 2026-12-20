@@ -30,6 +30,23 @@ static void restoreStockIcons() {
     s_hidden.clear();
 }
 
+// Layers for the custom icon: Default is on top of everything. L1..L4 spread across the z-range the
+// level objects really use, so a lower layer = more of the level is drawn in front of the icon.
+static int layerZ(CCNode* objectLayer, int layer) {
+    if (layer <= 0) return 1000;
+    int zmin = 0, zmax = 0;
+    bool any = false;
+    if (auto kids = objectLayer->getChildren()) {
+        for (auto k : CCArrayExt<CCNode*>(kids)) {
+            if (k->getTag() == 9191) continue;          // our own icon sprites
+            int z = k->getZOrder();
+            if (!any) { zmin = zmax = z; any = true; }
+            else { zmin = std::min(zmin, z); zmax = std::max(zmax, z); }
+        }
+    }
+    return zmax - (zmax - zmin) * layer / 5;
+}
+
 static ccColor3B hsv(float h) {
     h = h - std::floor(h);
     float f = h * 6.f;
@@ -107,6 +124,37 @@ static void buildKeystrokes(CCNode* parent) {
     parent->addChild(root, 1000);
 }
 
+// The line a replay follows: drawn in the level while a bot plays, from the path that was recorded.
+// Small orange dots mark where the bot clicks.
+static void buildTrajectory(PlayLayer* pl) {
+    auto const& path = spry::bot::playPath();
+    if (path.size() < 2 || !pl->m_player1 || !pl->m_objectLayer) return;
+
+    auto par = pl->m_player1->getParent();
+    auto conv = [&](float x, float y) -> CCPoint {
+        CCPoint p(x, y);
+        if (!par || par == pl->m_objectLayer) return p;
+        return pl->m_objectLayer->convertToNodeSpace(par->convertToWorldSpace(p));
+    };
+
+    auto node = CCDrawNode::create();
+    node->setID("trajectory"_spr);
+    for (size_t i = 1; i < path.size(); ++i) {
+        node->drawSegment(conv(path[i - 1].x, path[i - 1].y), conv(path[i].x, path[i].y), 1.0f, ccc4f(0.25f, 0.9f, 1.f, 0.9f));
+    }
+    node->drawDot(conv(path.front().x, path.front().y), 3.f, ccc4f(0.3f, 1.f, 0.3f, 1.f));    // start
+    node->drawDot(conv(path.back().x, path.back().y), 3.f, ccc4f(1.f, 0.3f, 0.3f, 1.f));      // end
+
+    for (auto const& in : spry::bot::playInputs()) {                                         // click markers
+        if (!in.down) continue;
+        auto it = std::lower_bound(path.begin(), path.end(), in.frame,
+                                   [](spry::bot::PathPoint const& p, int f) { return p.frame < f; });
+        if (it == path.end()) it = path.end() - 1;
+        node->drawDot(conv(it->x, it->y), 2.5f, ccc4f(1.f, 0.65f, 0.15f, 1.f));
+    }
+    pl->m_objectLayer->addChild(node, 900);
+}
+
 // The frame counter list in the top-left, like the Jade-counter style: 1 at the top down to 9-12,
 // a colored label on the left, the click count on the right in the same color, and a hollow orange
 // ring around the count of every row that dings.
@@ -178,6 +226,7 @@ class $modify(SpryPlayLayer, PlayLayer) {
             this->addChild(tag, 1000);
             spry::bobNode(tag, 3);
         }
+        if (mode == spry::bot::Mode::Playing) buildTrajectory(this);     // the line the bot follows
         return true;
     }
 
@@ -200,6 +249,11 @@ class $modify(SpryPlayLayer, PlayLayer) {
         }
 
         this->applyCustomIcons();
+
+        // while recording, remember where player 1 is (this becomes the line you see when the bot plays)
+        if (spry::bot::mode() == spry::bot::Mode::Recording && m_player1) {
+            spry::bot::recordPos(m_gameState.m_currentProgress, m_player1->getPositionX(), m_player1->getPositionY());
+        }
     }
 
     // Player Cosmetics: swap the stock icon for the PNG the user picked
@@ -218,12 +272,20 @@ class $modify(SpryPlayLayer, PlayLayer) {
                 if (old) old->removeFromParent();
                 continue;
             }
+            auto lk = spry::cosmetics::look(cat);
+            int z = layerZ(m_objectLayer, lk.layer);
             if (!old || old->getTexture() != tex) {
                 if (old) old->removeFromParent();
                 old = CCSprite::createWithTexture(tex);
                 old->setID(id);
-                m_objectLayer->addChild(old, 1000);
+                old->setTag(9191);
+                m_objectLayer->addChild(old, z);
             }
+            if (old->getZOrder() != z) old->setZOrder(z);
+
+            // crop
+            CCRect rect = spry::cosmetics::cropRect(tex->getContentSize(), lk);
+            if (!old->getTextureRect().equals(rect)) old->setTextureRect(rect);
             // hide ONLY the stock pieces of this player, and remember them so they get restored
             if (auto kids = p->getChildren()) {
                 for (auto k : CCArrayExt<CCNode*>(kids)) {
@@ -233,12 +295,14 @@ class $modify(SpryPlayLayer, PlayLayer) {
                     }
                 }
             }
-            auto cs = old->getContentSize();
-            float base = spry::cosmetics::targetSize(cat) / std::max(1.f, std::max(cs.width, cs.height));
+            auto cs = old->getContentSize();      // size of the cropped part
+            float base = spry::cosmetics::targetSize(cat) / std::max(1.f, std::max(cs.width, cs.height)) * lk.scale;
             CCPoint world = p->getParent() ? p->getParent()->convertToWorldSpace(p->getPosition()) : p->getPosition();
             old->setPosition(m_objectLayer->convertToNodeSpace(world));
             old->setRotation(p->getRotation());
             old->setScale(base * std::fabs(p->getScale()));
+            // upside down (gravity flipped): ship / ufo / robot / swing / spider are flipped by the game, so flip the PNG too
+            old->setFlipY(spry::cosmetics::flipsUpsideDown(cat) && p->m_isUpsideDown);
             old->setVisible(p->isVisible() && !p->m_isDead);
         }
     }
