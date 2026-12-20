@@ -19,6 +19,7 @@ protected:
     void onPlayer(CCObject*);
     void onFrameCounter(CCObject*);
     void onSettings(CCObject*);
+    void onCreator(CCObject*);
     void onCloseX(CCObject*);
 
 public:
@@ -52,14 +53,52 @@ protected:
     CCLabelBMFont* m_noclipLabel = nullptr;
     CCLabelBMFont* m_speedLabel = nullptr;
     CCLabelBMFont* m_unlockLabel = nullptr;
+    CCLabelBMFont* m_safeLabel = nullptr;
 
     bool init();
     void onNoclip(CCObject*);
     void onSpeedToggle(CCObject*);
     void onUnlock(CCObject*);
+    void onSafe(CCObject*);
 
 public:
     static HacksPopup* create();
+};
+
+// ---------- Creator: level editor hacks ----------
+class CreatorPopup : public Popup {
+protected:
+    CCLabelBMFont* m_verifyLabel = nullptr;
+    CCLabelBMFont* m_zoomLabel = nullptr;
+    CCLabelBMFont* m_trailLabel = nullptr;
+
+    bool init();
+    void onVerify(CCObject*);
+    void onZoom(CCObject*);
+    void onTrail(CCObject*);
+
+public:
+    static CreatorPopup* create();
+};
+
+// ---------- Pick any colour (red / green / blue bars + presets) ----------
+class ColorPopup : public Popup {
+protected:
+    ccColor3B m_col{0, 0, 0};
+    std::function<void(ccColor3B)> m_cb;
+    CCLayerColor* m_swatch = nullptr;
+    CCLabelBMFont* m_hex = nullptr;
+    CCLabelBMFont* m_lbl[3] = {nullptr, nullptr, nullptr};
+    std::function<void(float)> m_setBar[3];
+
+    bool init(ccColor3B start, std::function<void(ccColor3B)> cb);
+    void apply();                                // update swatch / labels and tell the owner
+    void syncBars();
+    void onPreset(CCObject*);
+    void onDone(CCObject*);
+
+public:
+    static ColorPopup* create(ccColor3B start, std::function<void(ccColor3B)> cb);
 };
 
 // ---------- Bot: record / done / play ----------
@@ -129,9 +168,10 @@ public:
 // ---------- Player cosmetics: custom PNG icons ----------
 class PlayerCosmeticsPopup : public Popup {
 protected:
-    int m_cat = -1;
+    int m_cat = -1;                              // the picked key (0..7 = your icon, 8..15 = second icon)
     bool m_open = false;
-    CCMenuItemSpriteExtra* m_catItems[8] = {};   // Icon, Ship, UFO, Ball, Wave, Robot, Swing, Spider
+    bool m_second = false;                       // true = this is the "Second Icon" menu (player 2 in duels)
+    CCMenuItemSpriteExtra* m_catItems[8] = {};   // by category: Icon, Ship, UFO, Ball, Wave, Robot, Swing, Spider
     CCScale9Sprite* m_catBG[8] = {};
     CCMenuItemSpriteExtra* m_dragItem = nullptr;
     CCMenuItemSpriteExtra* m_removeItem = nullptr;
@@ -142,19 +182,21 @@ protected:
     CCLabelBMFont* m_cardTitle = nullptr;
     CCNode* m_imgHolder = nullptr;
     CCLabelBMFont* m_noImg = nullptr;
+    CCLayerColor* m_imgBg = nullptr;
     CCMenuItemSpriteExtra* m_pencilItem = nullptr;
 
-    bool init();
+    bool init(bool second);
     void refresh();
     void setStatus(std::string const& msg, bool ok);
     void onAdd(CCObject*);
+    void onSecond(CCObject*);
     void onCat(CCObject*);
     void onPick(CCObject*);
     void onRemove(CCObject*);
     void onEdit(CCObject*);
 
 public:
-    static PlayerCosmeticsPopup* create();
+    static PlayerCosmeticsPopup* create(bool second = false);
     void refreshPreview();                       // redraw the preview card
 };
 
@@ -165,6 +207,9 @@ protected:
     Ref<PlayerCosmeticsPopup> m_parent;
     spry::cosmetics::Look m_look;
     CCSprite* m_img = nullptr;
+    CCLayerColor* m_stageBg = nullptr;
+    CCPoint m_dragStart;                         // where the finger started (stage space)
+    CCPoint m_dragOff;                           // the image offset when the drag started
     CCLabelBMFont* m_labels[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
     CCLabelBMFont* m_layerLabel = nullptr;
     std::function<void(float)> m_setBar[5];      // move each bar to 0..1
@@ -175,6 +220,7 @@ protected:
     void onLayer(CCObject*);
     void onReset(CCObject*);
     void onDone(CCObject*);
+    void onColor(CCObject*);
 
 public:
     static CosmeticEditPopup* create(int cat, PlayerCosmeticsPopup* parent);

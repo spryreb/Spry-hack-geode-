@@ -1,3 +1,10 @@
+# v1.5.0
+- Player Cosmetics: new "Second Duel Icon" menu (cube, ball, ship, ufo, spider, swing, wave) for player 2 in duels - same PNG picker, remove, crop, drag, hitbox and background colour as the normal icons
+- Cosmetics editor: drag the image to move it, hitboxes are outlines only, background colour can be any colour
+- Cosmetics: the PNG spins while a dash orb is held
+- New Creator tab: Verify Hack, No Zoom Limit, Smooth Editor Trail
+- Hacks: Auto Safe Mode (shows "Auto Safe Mode is on" + the hack names when you enter a level, and turns the hacks off when you complete a level)
+
 # v1.4.0
 - Bot: a bar with all your replays - every recording is saved, pick one to play, delete the ones you don't want
 - Bot: the line you drew while recording is saved and drawn in the level while the bot plays (orange dots = clicks), and shown as a small picture in the Bot tab

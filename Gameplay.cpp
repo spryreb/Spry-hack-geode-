@@ -30,6 +30,51 @@ static void restoreStockIcons() {
     s_hidden.clear();
 }
 
+// While a dash orb is held the custom PNG spins. The field is probed at compile time, so if the game
+// version has no such field the spin is simply off (it never breaks the build).
+template <class P>
+static bool playerDashing(P* p) {
+    if constexpr (requires { p->m_isDashing; }) return static_cast<bool>(p->m_isDashing);
+    else return false;
+}
+static float s_spin[2] = {0.f, 0.f};     // current extra spin angle of each custom icon
+
+// Smooth Editor Trail: the editor playtest trail is drawn more precisely (probed the same way)
+template <class P>
+static void smoothTrail(P* p) {
+    if (!p) return;
+    if constexpr (requires { p->m_regularTrail->setFastMode(false); }) {
+        if (p->m_regularTrail) p->m_regularTrail->setFastMode(false);
+    }
+}
+
+// "Auto Safe Mode is on" banner shown when you enter a level, with the names of the active hacks under it
+static void buildSafeModeNotice(CCNode* parent) {
+    auto win = CCDirector::sharedDirector()->getWinSize();
+    auto root = CCNodeRGBA::create();
+    root->setCascadeOpacityEnabled(true);
+
+    auto title = CCLabelBMFont::create("Auto Safe Mode is on", "bigFont.fnt");
+    title->setScale(0.55f);
+    title->setColor(ccColor3B{120, 255, 120});
+    title->setPosition(CCPoint(win.width / 2.f, win.height - 26.f));
+    root->addChild(title);
+
+    auto names = spry::activeHackNames();
+    std::string text;
+    for (size_t i = 0; i < names.size(); ++i) text += (i ? ", " : "") + names[i];
+    if (text.empty()) text = "No hacks active";
+    auto sub = CCLabelBMFont::create(text.c_str(), "bigFont.fnt");
+    sub->limitLabelWidth(win.width * 0.8f, 0.4f, 0.15f);
+    sub->setColor(ccColor3B{255, 255, 255});
+    sub->setPosition(CCPoint(win.width / 2.f, win.height - 46.f));
+    root->addChild(sub);
+
+    spry::bobAll(root);
+    root->runAction(CCSequence::create(CCDelayTime::create(4.f), CCFadeOut::create(0.6f), CCRemoveSelf::create(), nullptr));
+    parent->addChild(root, 1001);
+}
+
 // Layers for the custom icon: Default is on top of everything. L1..L4 spread across the z-range the
 // level objects really use, so a lower layer = more of the level is drawn in front of the icon.
 static int layerZ(CCNode* objectLayer, int layer) {
@@ -227,6 +272,7 @@ class $modify(SpryPlayLayer, PlayLayer) {
             spry::bobNode(tag, 3);
         }
         if (mode == spry::bot::Mode::Playing) buildTrajectory(this);     // the line the bot follows
+        if (spry::g_autoSafe) buildSafeModeNotice(this);                 // "Auto Safe Mode is on" + the hack names
         return true;
     }
 
@@ -267,6 +313,8 @@ class $modify(SpryPlayLayer, PlayLayer) {
                 continue;
             }
             int cat = spry::cosmetics::categoryOf(p);
+            // player 2 (duels) uses the SECOND icon of this gamemode if you picked one, otherwise your normal one
+            if (cat >= 0 && i == 1 && spry::cosmetics::texture(cat + spry::cosmetics::COUNT)) cat += spry::cosmetics::COUNT;
             CCTexture2D* tex = cat >= 0 ? spry::cosmetics::texture(cat) : nullptr;
             if (!tex) {
                 if (old) old->removeFromParent();
@@ -297,12 +345,27 @@ class $modify(SpryPlayLayer, PlayLayer) {
             }
             auto cs = old->getContentSize();      // size of the cropped part
             float base = spry::cosmetics::targetSize(cat) / std::max(1.f, std::max(cs.width, cs.height)) * lk.scale;
+            // spin while a dash orb is held; when it ends the spin finishes its turn instead of snapping
+            float dt = CCDirector::sharedDirector()->getDeltaTime();
+            float step = 900.f * dt;
+            if (playerDashing(p)) s_spin[i] = std::fmod(s_spin[i] + step, 360.f);
+            else if (s_spin[i] > 0.f) { s_spin[i] += step; if (s_spin[i] >= 360.f) s_spin[i] = 0.f; }
+
+            bool flipped = spry::cosmetics::flipsUpsideDown(cat) && p->m_isUpsideDown;
+            float angle = p->getRotation() + s_spin[i];
+            float k = std::fabs(p->getScale());
+
+            // where you dragged the image to (turns with the icon)
+            float rad = angle * 3.14159265f / 180.f;
+            float ox = lk.offX, oy = flipped ? -lk.offY : lk.offY;
+            CCPoint off(ox * std::cos(rad) + oy * std::sin(rad), -ox * std::sin(rad) + oy * std::cos(rad));
+
             CCPoint world = p->getParent() ? p->getParent()->convertToWorldSpace(p->getPosition()) : p->getPosition();
-            old->setPosition(m_objectLayer->convertToNodeSpace(world));
-            old->setRotation(p->getRotation());
-            old->setScale(base * std::fabs(p->getScale()));
+            old->setPosition(m_objectLayer->convertToNodeSpace(world) + off * k);
+            old->setRotation(angle);
+            old->setScale(base * k);
             // upside down (gravity flipped): ship / ufo / robot / swing / spider are flipped by the game, so flip the PNG too
-            old->setFlipY(spry::cosmetics::flipsUpsideDown(cat) && p->m_isUpsideDown);
+            old->setFlipY(flipped);
             old->setVisible(p->isVisible() && !p->m_isDead);
         }
     }
@@ -317,6 +380,9 @@ class $modify(SpryPlayLayer, PlayLayer) {
     void levelComplete() {
         PlayLayer::levelComplete();
         spry::bot::onLevelEnd();
+        if (spry::g_autoSafe && spry::disableAllHacks()) {
+            Notification::create("Auto Safe Mode: hacks turned off", NotificationIcon::Success)->show();
+        }
     }
 
     // Noclip: survive spikes and walls
@@ -387,6 +453,14 @@ class $modify(SpryBase, GJBaseGameLayer) {
         // give the game back its real icon visibility before it runs (see s_hidden above)
         if (static_cast<GJBaseGameLayer*>(this) == static_cast<GJBaseGameLayer*>(PlayLayer::get())) {
             restoreStockIcons();
+        }
+        if (spry::g_smoothTrails) {
+            if (auto ed = LevelEditorLayer::get()) {
+                if (static_cast<GJBaseGameLayer*>(ed) == this) {
+                    smoothTrail(m_player1);
+                    smoothTrail(m_player2);
+                }
+            }
         }
         GJBaseGameLayer::update(dt);
     }

@@ -1,6 +1,7 @@
 #pragma once
 #include <Geode/Geode.hpp>
 #include <string>
+#include <vector>
 #include <cmath>
 
 using namespace geode::prelude;
@@ -37,6 +38,20 @@ namespace spry {
     inline bool g_keystrokes  = false;    // show the P1 / P2 key squares in levels
     inline bool g_unlockAll   = false;    // every icon / colour counts as unlocked
     void setUnlockAll(bool v);
+
+    // Auto Safe Mode: hacks can still be switched on, but they turn off when a level is completed
+    inline bool g_autoSafe    = false;
+    void setAutoSafe(bool v);
+    std::vector<std::string> activeHackNames();     // names of the hacks that are on right now
+    bool disableAllHacks();                          // switch the level hacks off, true if any were on
+
+    // Creator (level editor) hacks
+    inline bool g_verifyHack   = false;   // upload without verifying
+    inline bool g_noZoomLimit  = false;   // editor zoom has no limit
+    inline bool g_smoothTrails = false;   // smoother trail while playtesting in the editor
+    void setVerifyHack(bool v);
+    void setNoZoomLimit(bool v);
+    void setSmoothTrails(bool v);
     void setMenuOpacity(int v);           // clamped to 10 .. 100
     void setKeystrokes(bool v);
     CCPoint keyPos(int idx);              // saved spot of key square 0 (P1) / 1 (P2), each value 0..1

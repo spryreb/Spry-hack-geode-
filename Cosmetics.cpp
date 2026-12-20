@@ -94,7 +94,7 @@ namespace {
 }
 
 CCTexture2D* texture(int cat) {
-    if (cat < 0 || cat >= COUNT) return nullptr;
+    if (cat < 0 || cat >= TOTAL) return nullptr;
     if (!g_loaded[cat]) {                    // read the saved PNG only once
         g_loaded[cat] = true;
         auto saved = Mod::get()->getSavedValue<std::string>(saveKey(cat), "");
@@ -105,7 +105,7 @@ CCTexture2D* texture(int cat) {
 }
 
 void clear(int cat) {
-    if (cat < 0 || cat >= COUNT) return;
+    if (cat < 0 || cat >= TOTAL) return;
     Mod::get()->setSavedValue<std::string>(saveKey(cat), "");
     g_tex[cat] = nullptr;
     g_loaded[cat] = true;
@@ -113,14 +113,17 @@ void clear(int cat) {
 }
 
 Look look(int cat) {
-    if (cat < 0 || cat >= COUNT) return Look{};
+    if (cat < 0 || cat >= TOTAL) return Look{};
     if (!g_lookLoaded[cat]) {                // read the saved look only once
         g_lookLoaded[cat] = true;
         auto saved = Mod::get()->getSavedValue<std::string>(lookKey(cat), "");
         if (!saved.empty()) {
             std::istringstream f(saved);
             Look l;
-            if (f >> l.scale >> l.cropL >> l.cropR >> l.cropT >> l.cropB >> l.layer) g_look[cat] = l;
+            if (f >> l.scale >> l.cropL >> l.cropR >> l.cropT >> l.cropB >> l.layer) {
+                if (!(f >> l.offX >> l.offY)) { l.offX = 0.f; l.offY = 0.f; }      // older saves have no offset
+                g_look[cat] = l;
+            }
         }
     }
     auto it = g_look.find(cat);
@@ -128,7 +131,7 @@ Look look(int cat) {
 }
 
 void setLook(int cat, Look const& in) {
-    if (cat < 0 || cat >= COUNT) return;
+    if (cat < 0 || cat >= TOTAL) return;
     Look l = in;
     l.scale = std::clamp(l.scale, 0.2f, 2.0f);
     l.cropL = std::clamp(l.cropL, 0.f, 0.9f);
@@ -136,14 +139,30 @@ void setLook(int cat, Look const& in) {
     l.cropT = std::clamp(l.cropT, 0.f, 0.9f);
     l.cropB = std::clamp(l.cropB, 0.f, 0.9f);
     l.layer = std::clamp(l.layer, 0, 4);
+    l.offX = std::clamp(l.offX, -40.f, 40.f);
+    l.offY = std::clamp(l.offY, -40.f, 40.f);
     g_look[cat] = l;
     g_lookLoaded[cat] = true;
     std::ostringstream f;
-    f << l.scale << ' ' << l.cropL << ' ' << l.cropR << ' ' << l.cropT << ' ' << l.cropB << ' ' << l.layer;
+    f << l.scale << ' ' << l.cropL << ' ' << l.cropR << ' ' << l.cropT << ' ' << l.cropB << ' ' << l.layer << ' ' << l.offX << ' ' << l.offY;
     Mod::get()->setSavedValue<std::string>(lookKey(cat), f.str());
 }
 
 void resetLook(int cat) { setLook(cat, Look{}); }
+
+ccColor3B editBg() {
+    auto saved = Mod::get()->getSavedValue<std::string>("edit-bg", "");
+    int r = 28, g = 0, b = 0;
+    if (!saved.empty()) {
+        std::istringstream f(saved);
+        if (!(f >> r >> g >> b)) { r = 28; g = 0; b = 0; }
+    }
+    return ccColor3B{static_cast<GLubyte>(std::clamp(r, 0, 255)), static_cast<GLubyte>(std::clamp(g, 0, 255)), static_cast<GLubyte>(std::clamp(b, 0, 255))};
+}
+
+void setEditBg(ccColor3B c) {
+    Mod::get()->setSavedValue<std::string>("edit-bg", fmt::format("{} {} {}", c.r, c.g, c.b));
+}
 
 int categoryOf(PlayerObject* p) {
     if (!p) return -1;
@@ -177,7 +196,7 @@ void pickPng(int cat, std::function<void(std::string, bool)> done) {
                 done(err, false);
                 return;
             }
-            done(std::string(name(cat)) + " PNG saved! It shows up in levels.", true);
+            done(fullName(cat) + " PNG saved! It shows up in levels.", true);
         });
 }
 }

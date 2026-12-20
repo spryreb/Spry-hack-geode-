@@ -1,5 +1,6 @@
 #include "Common.hpp"
 #include <algorithm>
+#include "Bot.hpp"
 #include <Geode/ui/TextInput.hpp>
 
 namespace spry {
@@ -29,6 +30,10 @@ namespace spry {
         g_menuOpacity = std::clamp(m->getSavedValue<int>("menu-opacity", 100), 10, 100);
         g_keystrokes  = m->getSavedValue<bool>("keystrokes", false);
         g_unlockAll   = m->getSavedValue<bool>("unlock-all", false);
+        g_autoSafe    = m->getSavedValue<bool>("auto-safe", false);
+        g_verifyHack  = m->getSavedValue<bool>("verify-hack", false);
+        g_noZoomLimit = m->getSavedValue<bool>("no-zoom-limit", false);
+        g_smoothTrails = m->getSavedValue<bool>("smooth-trails", false);
     }
 
     void setNoclip(bool v)      { g_noclip = v;      Mod::get()->setSavedValue<bool>("noclip", v); }
@@ -43,6 +48,33 @@ namespace spry {
         g_menuOpacity = std::clamp(v, 10, 100);
         Mod::get()->setSavedValue<int>("menu-opacity", g_menuOpacity);
     }
+    void setAutoSafe(bool v)     { g_autoSafe = v;     Mod::get()->setSavedValue<bool>("auto-safe", v); }
+    void setVerifyHack(bool v)   { g_verifyHack = v;   Mod::get()->setSavedValue<bool>("verify-hack", v); }
+    void setNoZoomLimit(bool v)  { g_noZoomLimit = v;  Mod::get()->setSavedValue<bool>("no-zoom-limit", v); }
+    void setSmoothTrails(bool v) { g_smoothTrails = v; Mod::get()->setSavedValue<bool>("smooth-trails", v); }
+
+    std::vector<std::string> activeHackNames() {
+        std::vector<std::string> v;
+        if (g_noclip) v.push_back("Noclip");
+        if (g_speedOn) v.push_back(fmt::format("Speedhack {:g}x", g_speed));
+        if (g_unlockAll) v.push_back("Unlock All Icons");
+        auto m = bot::mode();
+        if (m == bot::Mode::Playing) v.push_back("Bot (Play)");
+        if (m == bot::Mode::Recording) v.push_back("Bot (Record)");
+        if (g_verifyHack) v.push_back("Verify Hack");
+        if (g_noZoomLimit) v.push_back("No Zoom Limit");
+        if (g_smoothTrails) v.push_back("Smooth Editor Trail");
+        return v;
+    }
+
+    bool disableAllHacks() {
+        bool any = g_noclip || g_speedOn || g_unlockAll;
+        if (g_noclip) setNoclip(false);
+        if (g_speedOn) setSpeedOn(false);
+        if (g_unlockAll) setUnlockAll(false);
+        return any;
+    }
+
     void setUnlockAll(bool v) { g_unlockAll = v; Mod::get()->setSavedValue<bool>("unlock-all", v); }
     void setKeystrokes(bool v) { g_keystrokes = v; Mod::get()->setSavedValue<bool>("keystrokes", v); }
 
