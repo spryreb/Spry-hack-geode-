@@ -267,6 +267,67 @@ private:
     bool m_grab = false;
 };
 
+// a horizontal bar you drag; returns a function that moves the thumb to 0..1
+std::function<void(float)> addBar(CCNode* parent, CCPoint pos, float w, std::function<void(float)> onChange) {
+    auto box = CCNode::create();
+    box->setContentSize(CCSize(w + 20.f, 30.f));
+    box->setAnchorPoint(CCPoint(0.5f, 0.5f));
+    auto track = CCLayerColor::create(ccc4(40, 0, 0, 255), w, 8.f);
+    track->setPosition(CCPoint(10.f, 11.f));
+    box->addChild(track);
+    auto fill = CCLayerColor::create(ccc4(190, 20, 20, 255), w, 8.f);
+    fill->setPosition(CCPoint(10.f, 11.f));
+    box->addChild(fill);
+    auto thumb = CCLayerColor::create(ccc4(255, 90, 90, 255), 10.f, 24.f);
+    thumb->setPosition(CCPoint(5.f, 3.f));
+    box->addChild(thumb);
+
+    auto setter = [fill, thumb, w](float f) {
+        f = std::clamp(f, 0.f, 1.f);
+        fill->setContentSize(CCSize(std::max(0.5f, w * f), 8.f));
+        thumb->setPositionX(10.f + w * f - 5.f);
+    };
+
+    auto area = DragArea::create(CCSize(w + 20.f, 30.f));
+    auto fromX = [setter, onChange, w](float x) {
+        float f = std::clamp((x - 10.f) / w, 0.f, 1.f);
+        setter(f);
+        onChange(f);
+    };
+    area->onBegin = [fromX](CCPoint p) { fromX(p.x); return true; };
+    area->onMove = [fromX](CCPoint p) { fromX(p.x); };
+    box->addChild(area);
+
+    parent->addChildAtPosition(box, Anchor::Center, pos);
+    return setter;
+}
+
+// a round red button with a little pencil drawn on it
+CCNode* makePencilIcon() {
+    auto icon = CCNode::create();
+    icon->setContentSize(CCSize(30.f, 30.f));
+    icon->setAnchorPoint(CCPoint(0.5f, 0.5f));
+
+    auto bg = CCDrawNode::create();
+    bg->drawDot(CCPoint(15.f, 15.f), 15.f, ccc4f(0.45f, 0.03f, 0.05f, 1.f));
+    bg->drawDot(CCPoint(15.f, 15.f), 13.5f, ccc4f(0.86f, 0.10f, 0.13f, 1.f));
+    icon->addChild(bg);
+
+    auto pen = CCDrawNode::create();
+    auto poly = [&](std::vector<CCPoint> pts, ccColor4F col) {
+        pen->drawPolygon(pts.data(), static_cast<unsigned int>(pts.size()), col, 0.f, ccc4f(0.f, 0.f, 0.f, 0.f));
+    };
+    poly({CCPoint(-6.f, -3.f), CCPoint(8.f, -3.f), CCPoint(8.f, 3.f), CCPoint(-6.f, 3.f)}, ccc4f(1.f, 0.78f, 0.20f, 1.f));    // body
+    poly({CCPoint(-6.f, -3.f), CCPoint(-6.f, 3.f), CCPoint(-13.f, 0.f)}, ccc4f(0.95f, 0.80f, 0.60f, 1.f));                    // wood tip
+    poly({CCPoint(-11.2f, -1.1f), CCPoint(-11.2f, 1.1f), CCPoint(-13.f, 0.f)}, ccc4f(0.15f, 0.15f, 0.15f, 1.f));              // lead
+    poly({CCPoint(8.f, -3.f), CCPoint(10.f, -3.f), CCPoint(10.f, 3.f), CCPoint(8.f, 3.f)}, ccc4f(0.80f, 0.80f, 0.80f, 1.f));  // band
+    poly({CCPoint(10.f, -3.f), CCPoint(13.f, -3.f), CCPoint(13.f, 3.f), CCPoint(10.f, 3.f)}, ccc4f(0.95f, 0.50f, 0.55f, 1.f)); // eraser
+    pen->setPosition(CCPoint(15.f, 15.f));
+    pen->setRotation(-45.f);                // tip points to the bottom-left
+    icon->addChild(pen);
+    return icon;
+}
+
 constexpr float BAR_W = 230.f;     // transparency bar length
 constexpr float PAD_W = 260.f;     // key-position pad (a tiny copy of the screen)
 constexpr float PAD_H = 146.f;
@@ -524,21 +585,25 @@ HacksPopup* HacksPopup::create() {
 }
 
 bool HacksPopup::init() {
-    if (!Popup::init(280.f, 230.f)) return false;
+    if (!Popup::init(280.f, 270.f)) return false;
     this->setTitle("Hacks");
     redStyle(m_title, m_bgSprite);
 
     auto noclip = spry::makeRedButton(spry::onoff("Noclip", spry::g_noclip).c_str(), 230.f, this, menu_selector(HacksPopup::onNoclip));
     m_noclipLabel = noclip.label;
-    m_buttonMenu->addChildAtPosition(noclip.item, Anchor::Center, {0.f, 50.f});
+    m_buttonMenu->addChildAtPosition(noclip.item, Anchor::Center, {0.f, 80.f});
 
     auto speed = spry::makeRedButton(spry::onoff("Speedhack", spry::g_speedOn).c_str(), 230.f, this, menu_selector(HacksPopup::onSpeedToggle));
     m_speedLabel = speed.label;
-    m_buttonMenu->addChildAtPosition(speed.item, Anchor::Center, {0.f, 10.f});
+    m_buttonMenu->addChildAtPosition(speed.item, Anchor::Center, {0.f, 40.f});
+
+    auto unlock = spry::makeRedButton(spry::onoff("Unlock All Icons", spry::g_unlockAll).c_str(), 230.f, this, menu_selector(HacksPopup::onUnlock));
+    m_unlockLabel = unlock.label;
+    m_buttonMenu->addChildAtPosition(unlock.item, Anchor::Center, {0.f, 0.f});
 
     auto lbl = CCLabelBMFont::create("Speed:", "bigFont.fnt");
     lbl->setScale(0.6f);
-    m_mainLayer->addChildAtPosition(lbl, Anchor::Center, {-85.f, -32.f});
+    m_mainLayer->addChildAtPosition(lbl, Anchor::Center, {-85.f, -40.f});
 
     auto input = TextInput::create(120.f, "Speed", "bigFont.fnt");
     input->setFilter("0123456789.");
@@ -549,12 +614,12 @@ bool HacksPopup::init() {
         float v = std::strtof(text.c_str(), nullptr);
         if (v > 0.f) spry::setSpeed(v);
     });
-    m_mainLayer->addChildAtPosition(input, Anchor::Center, {35.f, -32.f});
+    m_mainLayer->addChildAtPosition(input, Anchor::Center, {35.f, -40.f});
 
     auto hint = CCLabelBMFont::create("Any speed from 0.01 to 100", "chatFont.fnt");
     hint->setScale(0.7f);
     hint->setColor({255, 200, 200});
-    m_mainLayer->addChildAtPosition(hint, Anchor::Center, {0.f, -65.f});
+    m_mainLayer->addChildAtPosition(hint, Anchor::Center, {0.f, -73.f});
 
     spry::bobAll(this);
     spry::bobNode(m_title);
@@ -564,6 +629,12 @@ bool HacksPopup::init() {
 void HacksPopup::onNoclip(CCObject*) {
     spry::setNoclip(!spry::g_noclip);
     m_noclipLabel->setString(spry::onoff("Noclip", spry::g_noclip).c_str());
+}
+
+void HacksPopup::onUnlock(CCObject*) {
+    spry::setUnlockAll(!spry::g_unlockAll);
+    m_unlockLabel->setString(spry::onoff("Unlock All Icons", spry::g_unlockAll).c_str());
+    if (spry::g_unlockAll) Notification::create("All icons unlocked! Open the garage to use them.", NotificationIcon::Success)->show();
 }
 
 void HacksPopup::onSpeedToggle(CCObject*) {
@@ -584,30 +655,84 @@ BotPopup* BotPopup::create() {
 }
 
 bool BotPopup::init() {
-    if (!Popup::init(300.f, 230.f)) return false;
+    if (!Popup::init(440.f, 300.f)) return false;
     this->setTitle("Bot");
     redStyle(m_title, m_bgSprite);
 
-    // the bar: click it to see your last recorded bot
-    auto bar = spry::makeRedButton(spry::bot::summary().c_str(), 270.f, this, menu_selector(BotPopup::onBar), spry::BRIGHT_RED);
-    m_barLabel = bar.label;
-    m_buttonMenu->addChildAtPosition(bar.item, Anchor::Center, {0.f, 60.f});
+    // ---- left: the bar with all your replays ----
+    auto plate = CCNode::create();
+    plate->setContentSize(CCSize(204.f, 190.f));
+    plate->setAnchorPoint(CCPoint(0.5f, 0.5f));
+    auto plateLine = CCLayerColor::create(ccc4(140, 0, 0, 255), 208.f, 194.f);
+    plateLine->setPosition(CCPoint(-2.f, -2.f));
+    plate->addChild(plateLine);
+    auto plateBg = CCLayerColor::create(ccc4(24, 0, 0, 255), 204.f, 190.f);
+    plate->addChild(plateBg);
+    m_listHead = CCLabelBMFont::create("Replays", "bigFont.fnt");
+    m_listHead->setScale(0.4f);
+    m_listHead->setPosition(CCPoint(102.f, 178.f));
+    plate->addChild(m_listHead);
+    m_buttonMenu->addChildAtPosition(plate, Anchor::Center, {-110.f, 16.f});
 
-    auto rec = spry::makeRedButton("Record", 86.f, this, menu_selector(BotPopup::onRecord));
-    auto done = spry::makeRedButton("Done", 86.f, this, menu_selector(BotPopup::onDone));
-    auto play = spry::makeRedButton("Play", 86.f, this, menu_selector(BotPopup::onPlay));
-    m_buttonMenu->addChildAtPosition(rec.item, Anchor::Center, {-93.f, 15.f});
-    m_buttonMenu->addChildAtPosition(done.item, Anchor::Center, {0.f, 15.f});
-    m_buttonMenu->addChildAtPosition(play.item, Anchor::Center, {93.f, 15.f});
+    for (int i = 0; i < 4; ++i) {
+        auto row = spry::makeRedButton("", 192.f, this, menu_selector(BotPopup::onRow), spry::OFF_GRAY);
+        row.item->setTag(i);
+        m_rowItems[i] = row.item;
+        m_rowBG[i] = row.bg;
+        m_rowLabel[i] = row.label;
+        m_buttonMenu->addChildAtPosition(row.item, Anchor::Center, {-110.f, 84.f - 36.f * static_cast<float>(i)});
+    }
+
+    auto prev = spry::makeRedButton("<", 34.f, this, menu_selector(BotPopup::onPage));
+    prev.item->setTag(-1);
+    m_buttonMenu->addChildAtPosition(prev.item, Anchor::Center, {-190.f, -60.f});
+    auto next = spry::makeRedButton(">", 34.f, this, menu_selector(BotPopup::onPage));
+    next.item->setTag(1);
+    m_buttonMenu->addChildAtPosition(next.item, Anchor::Center, {-30.f, -60.f});
+    m_pageLabel = CCLabelBMFont::create("1/1", "bigFont.fnt");
+    m_pageLabel->setScale(0.4f);
+    m_buttonMenu->addChildAtPosition(m_pageLabel, Anchor::Center, {-110.f, -60.f});   // in the menu so the list bar never covers it
+
+    // ---- right: the line the selected replay drew ----
+    auto box = CCNode::create();
+    box->setContentSize(CCSize(190.f, 92.f));
+    box->setAnchorPoint(CCPoint(0.5f, 0.5f));
+    auto boxLine = CCLayerColor::create(ccc4(140, 0, 0, 255), 194.f, 96.f);
+    boxLine->setPosition(CCPoint(-2.f, -2.f));
+    box->addChild(boxLine);
+    auto boxBg = CCLayerColor::create(ccc4(18, 0, 0, 255), 190.f, 92.f);
+    box->addChild(boxBg);
+    m_preview = CCDrawNode::create();
+    box->addChild(m_preview, 2);
+    m_noPath = CCLabelBMFont::create("No line recorded", "bigFont.fnt");
+    m_noPath->setScale(0.3f);
+    m_noPath->setColor({200, 140, 140});
+    m_noPath->setPosition(CCPoint(95.f, 46.f));
+    box->addChild(m_noPath, 1);
+    m_buttonMenu->addChildAtPosition(box, Anchor::Center, {110.f, 72.f});
+
+    m_info = CCLabelBMFont::create("", "chatFont.fnt");
+    m_info->setScale(0.75f);
+    m_info->setColor({255, 200, 200});
+    m_mainLayer->addChildAtPosition(m_info, Anchor::Center, {110.f, 14.f});
+
+    auto rec = spry::makeRedButton("Record", 90.f, this, menu_selector(BotPopup::onRecord));
+    auto done = spry::makeRedButton("Done", 90.f, this, menu_selector(BotPopup::onDone));
+    auto play = spry::makeRedButton("Play", 90.f, this, menu_selector(BotPopup::onPlay));
+    auto del = spry::makeRedButton("Delete", 90.f, this, menu_selector(BotPopup::onDelete), spry::OFF_GRAY);
+    m_buttonMenu->addChildAtPosition(rec.item,  Anchor::Center, {60.f,  -20.f});
+    m_buttonMenu->addChildAtPosition(done.item, Anchor::Center, {160.f, -20.f});
+    m_buttonMenu->addChildAtPosition(play.item, Anchor::Center, {60.f,  -56.f});
+    m_buttonMenu->addChildAtPosition(del.item,  Anchor::Center, {160.f, -56.f});
 
     m_status = CCLabelBMFont::create("Press Record, play a level, then Done.", "bigFont.fnt");
     m_status->setScale(0.4f);
-    m_status->limitLabelWidth(270.f, 0.4f, 0.2f);
-    m_mainLayer->addChildAtPosition(m_status, Anchor::Center, {0.f, -30.f});
+    m_status->limitLabelWidth(400.f, 0.4f, 0.2f);
+    m_mainLayer->addChildAtPosition(m_status, Anchor::Center, {0.f, -100.f});
 
     m_mode = CCLabelBMFont::create("", "goldFont.fnt");
     m_mode->setScale(0.5f);
-    m_mainLayer->addChildAtPosition(m_mode, Anchor::Center, {0.f, -65.f});
+    m_mainLayer->addChildAtPosition(m_mode, Anchor::Center, {0.f, -124.f});
 
     this->refresh();
     spry::bobAll(this);
@@ -616,25 +741,91 @@ bool BotPopup::init() {
 }
 
 void BotPopup::refresh() {
-    m_barLabel->setString(spry::bot::summary().c_str());
-    m_barLabel->limitLabelWidth(256.f, 0.55f, 0.2f);
+    auto list = spry::bot::list();
+    int sel = spry::bot::selected();
+    int pages = std::max(1, (static_cast<int>(list.size()) + 3) / 4);
+    m_page = std::clamp(m_page, 0, pages - 1);
+
+    for (int i = 0; i < 4; ++i) {
+        size_t idx = static_cast<size_t>(m_page * 4 + i);
+        bool has = idx < list.size();
+        m_rowItems[i]->setVisible(has);
+        m_rowItems[i]->setEnabled(has);
+        if (has) {
+            auto const& m = list[idx];
+            m_rowId[i] = m.id;
+            m_rowLabel[i]->setString(fmt::format("{} - {} clicks", m.name, m.clicks).c_str());
+            m_rowLabel[i]->limitLabelWidth(178.f, 0.45f, 0.15f);
+            m_rowBG[i]->setColor(m.id == sel ? spry::BRIGHT_RED : spry::OFF_GRAY);
+        } else {
+            m_rowId[i] = 0;
+        }
+    }
+    m_listHead->setString(fmt::format("Replays ({})", list.size()).c_str());
+    m_pageLabel->setString(fmt::format("{}/{}", m_page + 1, pages).c_str());
+
+    std::string info = "Select a replay";
+    for (auto const& m : list) {
+        if (m.id == sel) {
+            info = fmt::format("{} clicks - {:.1f}s", m.clicks, m.frames / 240.f);
+            break;
+        }
+    }
+    m_info->setString(info.c_str());
+    m_info->limitLabelWidth(190.f, 0.75f, 0.3f);
+
+    this->drawPreview(sel);
+
     char const* names[] = {"Idle", "Recording", "Playing"};
     m_mode->setString((std::string("Mode: ") + names[static_cast<int>(spry::bot::mode())]).c_str());
 }
 
+// draws the recorded line (the same line the bot follows in the level) as a small picture
+void BotPopup::drawPreview(int id) {
+    m_preview->clear();
+    auto path = spry::bot::pathOf(id);
+    m_noPath->setVisible(path.size() < 2);
+    if (path.size() < 2) return;
+
+    float minX = path[0].x, maxX = path[0].x, minY = path[0].y, maxY = path[0].y;
+    for (auto const& p : path) {
+        minX = std::min(minX, p.x); maxX = std::max(maxX, p.x);
+        minY = std::min(minY, p.y); maxY = std::max(maxY, p.y);
+    }
+    constexpr float W = 190.f, H = 92.f, M = 10.f;
+    float rx = std::max(1.f, maxX - minX), ry = std::max(1.f, maxY - minY);
+    auto map = [&](spry::bot::PathPoint const& p) {
+        return CCPoint(M + (p.x - minX) / rx * (W - 2.f * M), M + (p.y - minY) / ry * (H - 2.f * M));
+    };
+    for (size_t i = 1; i < path.size(); ++i) {
+        m_preview->drawSegment(map(path[i - 1]), map(path[i]), 0.9f, ccc4f(0.25f, 0.9f, 1.f, 1.f));
+    }
+    m_preview->drawDot(map(path.front()), 3.f, ccc4f(0.3f, 1.f, 0.3f, 1.f));
+    m_preview->drawDot(map(path.back()), 3.f, ccc4f(1.f, 0.3f, 0.3f, 1.f));
+}
+
 void BotPopup::setStatus(std::string const& msg) {
     m_status->setString(msg.c_str());
-    m_status->limitLabelWidth(270.f, 0.4f, 0.2f);
+    m_status->limitLabelWidth(400.f, 0.4f, 0.2f);
     this->refresh();
 }
 
-void BotPopup::onBar(CCObject*) {
-    FLAlertLayer::create("Last Bot", spry::bot::details(), "OK")->show();
+void BotPopup::onRow(CCObject* sender) {
+    int i = static_cast<CCNode*>(sender)->getTag();
+    if (i < 0 || i > 3 || m_rowId[i] == 0) return;
+    spry::bot::select(m_rowId[i]);
+    this->setStatus("Replay selected. Press Play, then open its level.");
+}
+
+void BotPopup::onPage(CCObject* sender) {
+    m_page += static_cast<CCNode*>(sender)->getTag();
+    this->refresh();
 }
 
 void BotPopup::onRecord(CCObject*) { this->setStatus(spry::bot::armRecord()); }
 void BotPopup::onDone(CCObject*)   { this->setStatus(spry::bot::done()); }
 void BotPopup::onPlay(CCObject*)   { this->setStatus(spry::bot::armPlay()); }
+void BotPopup::onDelete(CCObject*) { this->setStatus(spry::bot::remove(spry::bot::selected())); }
 
 // ======================= CosmicPopup =======================
 
@@ -781,12 +972,14 @@ PlayerCosmeticsPopup* PlayerCosmeticsPopup::create() {
 }
 
 bool PlayerCosmeticsPopup::init() {
-    if (!Popup::init(300.f, 270.f)) return false;
+    if (!Popup::init(440.f, 270.f)) return false;      // wider: the preview card lives on the right
     this->setTitle("Player Cosmetics");
     redStyle(m_title, m_bgSprite);
 
+    constexpr float LX = -70.f;                         // centre of the left column
+
     auto add = spry::makeRedButton("Add Player Stuff", 250.f, this, menu_selector(PlayerCosmeticsPopup::onAdd), spry::BRIGHT_RED);
-    m_buttonMenu->addChildAtPosition(add.item, Anchor::Center, {0.f, 80.f});
+    m_buttonMenu->addChildAtPosition(add.item, Anchor::Center, {LX, 80.f});
 
     for (int i = 0; i < spry::cosmetics::COUNT; ++i) {
         auto b = spry::makeRedButton(spry::cosmetics::name(i), 62.f, this, menu_selector(PlayerCosmeticsPopup::onCat));
@@ -794,22 +987,62 @@ bool PlayerCosmeticsPopup::init() {
         m_catItems[i] = b.item;
         m_catBG[i] = b.bg;
         float x, y;
-        if (i < 4) { x = -99.f + 66.f * i; y = 42.f; }
-        else       { x = -99.f + 66.f * (i - 4); y = 6.f; }   // 4 + 4 now that Spider is added
+        if (i < 4) { x = LX - 99.f + 66.f * i; y = 42.f; }
+        else       { x = LX - 99.f + 66.f * (i - 4); y = 6.f; }   // 4 + 4
         m_buttonMenu->addChildAtPosition(b.item, Anchor::Center, {x, y});
     }
 
     auto drag = spry::makeRedButton("Drag PNG file from storage", 250.f, this, menu_selector(PlayerCosmeticsPopup::onPick), spry::BRIGHT_RED);
     m_dragItem = drag.item;
-    m_buttonMenu->addChildAtPosition(drag.item, Anchor::Center, {0.f, -34.f});
+    m_buttonMenu->addChildAtPosition(drag.item, Anchor::Center, {LX, -34.f});
 
     auto rem = spry::makeRedButton("Remove custom PNG", 200.f, this, menu_selector(PlayerCosmeticsPopup::onRemove), spry::OFF_GRAY);
     m_removeItem = rem.item;
-    m_buttonMenu->addChildAtPosition(rem.item, Anchor::Center, {0.f, -72.f});
+    m_buttonMenu->addChildAtPosition(rem.item, Anchor::Center, {LX, -72.f});
 
     m_status = CCLabelBMFont::create("Tap Add Player Stuff to begin.", "bigFont.fnt");
     m_status->setScale(0.38f);
-    m_mainLayer->addChildAtPosition(m_status, Anchor::Center, {0.f, -106.f});
+    m_mainLayer->addChildAtPosition(m_status, Anchor::Center, {LX, -106.f});
+
+    // ---- preview card (right side) ----
+    m_card = CCNode::create();
+    m_card->setContentSize(CCSize(124.f, 190.f));
+    m_card->setAnchorPoint(CCPoint(0.5f, 0.5f));
+    auto cardLine = CCLayerColor::create(ccc4(140, 0, 0, 255), 128.f, 194.f);
+    cardLine->setPosition(CCPoint(-2.f, -2.f));
+    m_card->addChild(cardLine);
+    auto cardBg = CCLayerColor::create(ccc4(30, 0, 0, 255), 124.f, 190.f);
+    m_card->addChild(cardBg);
+
+    m_cardTitle = CCLabelBMFont::create("", "bigFont.fnt");     // the category, above the image
+    m_cardTitle->setScale(0.5f);
+    m_cardTitle->setPosition(CCPoint(62.f, 172.f));
+    m_card->addChild(m_cardTitle);
+
+    auto boxLine = CCLayerColor::create(ccc4(90, 0, 0, 255), 104.f, 104.f);
+    boxLine->setPosition(CCPoint(10.f, 53.f));
+    m_card->addChild(boxLine);
+    auto boxBg = CCLayerColor::create(ccc4(15, 0, 0, 255), 100.f, 100.f);
+    boxBg->setPosition(CCPoint(12.f, 55.f));
+    m_card->addChild(boxBg);
+
+    m_imgHolder = CCNode::create();                              // the picked image goes here
+    m_imgHolder->setPosition(CCPoint(62.f, 105.f));
+    m_card->addChild(m_imgHolder, 1);
+
+    m_noImg = CCLabelBMFont::create("No custom PNG yet", "bigFont.fnt");
+    m_noImg->setScale(0.3f);
+    m_noImg->limitLabelWidth(92.f, 0.3f, 0.15f);
+    m_noImg->setColor({200, 140, 140});
+    m_noImg->setPosition(CCPoint(62.f, 105.f));
+    m_card->addChild(m_noImg, 1);
+
+    m_buttonMenu->addChildAtPosition(m_card, Anchor::Center, {150.f, -12.f});   // inside the menu, under the pencil
+
+    // the pencil: tap it to edit the picked image
+    auto pencil = CCMenuItemSpriteExtra::create(makePencilIcon(), nullptr, this, menu_selector(PlayerCosmeticsPopup::onEdit));
+    m_pencilItem = pencil;
+    m_buttonMenu->addChildAtPosition(pencil, Anchor::Center, {150.f, -79.f});
 
     this->refresh();
     spry::bobAll(this);
@@ -828,6 +1061,35 @@ void PlayerCosmeticsPopup::refresh() {
     m_dragItem->setEnabled(act);
     m_removeItem->setVisible(act);
     m_removeItem->setEnabled(act);
+    this->refreshPreview();
+}
+
+// The right-hand card: category name on top, the picked image under it, and the pencil
+void PlayerCosmeticsPopup::refreshPreview() {
+    bool show = m_open && m_cat >= 0;
+    m_card->setVisible(show);
+    if (!show) {
+        m_pencilItem->setVisible(false);
+        m_pencilItem->setEnabled(false);
+        return;
+    }
+
+    m_cardTitle->setString(spry::cosmetics::name(m_cat));
+    m_cardTitle->limitLabelWidth(112.f, 0.5f, 0.25f);
+
+    m_imgHolder->removeAllChildren();
+    auto tex = spry::cosmetics::texture(m_cat);
+    m_noImg->setVisible(tex == nullptr);
+    if (tex) {
+        auto spr = CCSprite::createWithTexture(tex);
+        CCRect rect = spry::cosmetics::cropRect(tex->getContentSize(), spry::cosmetics::look(m_cat));
+        spr->setTextureRect(rect);
+        float fit = std::min(96.f / std::max(1.f, rect.size.width), 96.f / std::max(1.f, rect.size.height));
+        spr->setScale(fit);                           // fit inside the box
+        m_imgHolder->addChild(spr);
+    }
+    m_pencilItem->setVisible(tex != nullptr);
+    m_pencilItem->setEnabled(tex != nullptr);
 }
 
 void PlayerCosmeticsPopup::setStatus(std::string const& msg, bool ok) {
@@ -854,6 +1116,7 @@ void PlayerCosmeticsPopup::onPick(CCObject*) {
     Ref<PlayerCosmeticsPopup> self = this;
     spry::cosmetics::pickPng(m_cat, [self](std::string msg, bool ok) {
         self->setStatus(msg, ok);
+        self->refreshPreview();
     });
 }
 
@@ -861,7 +1124,190 @@ void PlayerCosmeticsPopup::onRemove(CCObject*) {
     if (m_cat < 0) return;
     spry::cosmetics::clear(m_cat);
     this->setStatus(std::string(spry::cosmetics::name(m_cat)) + " reset to your normal icon.", true);
+    this->refreshPreview();
 }
+
+void PlayerCosmeticsPopup::onEdit(CCObject*) {
+    if (m_cat < 0 || !spry::cosmetics::texture(m_cat)) return;
+    CosmeticEditPopup::create(m_cat, this)->show();
+}
+
+// ======================= CosmeticEditPopup =======================
+
+namespace {
+    constexpr float EDIT_ZOOM = 1.9f;      // editor pixels per game unit
+    constexpr float STAGE_W = 200.f;
+    constexpr float STAGE_H = 160.f;
+}
+
+CosmeticEditPopup* CosmeticEditPopup::create(int cat, PlayerCosmeticsPopup* parent) {
+    auto ret = new CosmeticEditPopup();
+    if (ret->init(cat, parent)) {
+        ret->autorelease();
+        return ret;
+    }
+    delete ret;
+    return nullptr;
+}
+
+bool CosmeticEditPopup::init(int cat, PlayerCosmeticsPopup* parent) {
+    if (!Popup::init(440.f, 300.f)) return false;
+    auto tex = spry::cosmetics::texture(cat);
+    if (!tex) return false;
+    m_cat = cat;
+    m_parent = parent;
+    m_look = spry::cosmetics::look(cat);
+
+    this->setTitle(fmt::format("Edit {}", spry::cosmetics::name(cat)).c_str());
+    redStyle(m_title, m_bgSprite);
+
+    // ---- stage: the image with the hitbox drawn on top ----
+    auto stage = CCNode::create();
+    stage->setContentSize(CCSize(STAGE_W, STAGE_H));
+    stage->setAnchorPoint(CCPoint(0.5f, 0.5f));
+    auto sLine = CCLayerColor::create(ccc4(140, 0, 0, 255), STAGE_W + 4.f, STAGE_H + 4.f);
+    sLine->setPosition(CCPoint(-2.f, -2.f));
+    stage->addChild(sLine);
+    auto sBg = CCLayerColor::create(ccc4(28, 0, 0, 255), STAGE_W, STAGE_H);
+    stage->addChild(sBg);
+    auto crossH = CCLayerColor::create(ccc4(70, 0, 0, 255), STAGE_W, 1.f);
+    crossH->setPosition(CCPoint(0.f, STAGE_H / 2.f));
+    stage->addChild(crossH);
+    auto crossV = CCLayerColor::create(ccc4(70, 0, 0, 255), 1.f, STAGE_H);
+    crossV->setPosition(CCPoint(STAGE_W / 2.f, 0.f));
+    stage->addChild(crossV);
+
+    m_img = CCSprite::createWithTexture(tex);
+    m_img->setPosition(CCPoint(STAGE_W / 2.f, STAGE_H / 2.f));
+    stage->addChild(m_img, 1);
+
+    // the hitboxes: big red = hazards, small blue square in the middle = what you land on
+    auto hit = CCDrawNode::create();
+    hit->setPosition(CCPoint(STAGE_W / 2.f, STAGE_H / 2.f));
+    float rh = spry::cosmetics::hitSize(cat) * EDIT_ZOOM / 2.f;
+    CCPoint red[4] = {CCPoint(-rh, -rh), CCPoint(rh, -rh), CCPoint(rh, rh), CCPoint(-rh, rh)};
+    hit->drawPolygon(red, 4, ccc4f(1.f, 0.f, 0.f, 0.12f), 1.5f, ccc4f(1.f, 0.15f, 0.15f, 1.f));
+    float bh = spry::cosmetics::innerSize(cat) * EDIT_ZOOM / 2.f;
+    CCPoint blue[4] = {CCPoint(-bh, -bh), CCPoint(bh, -bh), CCPoint(bh, bh), CCPoint(-bh, bh)};
+    hit->drawPolygon(blue, 4, ccc4f(0.2f, 0.4f, 1.f, 0.40f), 1.2f, ccc4f(0.35f, 0.6f, 1.f, 1.f));
+    stage->addChild(hit, 2);
+    m_mainLayer->addChildAtPosition(stage, Anchor::Center, {-112.f, 25.f});
+
+    auto legendRed = CCLabelBMFont::create("Red box = hazard hitbox", "chatFont.fnt");
+    legendRed->setScale(0.75f);
+    legendRed->setColor({255, 100, 100});
+    m_mainLayer->addChildAtPosition(legendRed, Anchor::Center, {-112.f, -67.f});
+    auto legendBlue = CCLabelBMFont::create("Blue square = what you land on", "chatFont.fnt");
+    legendBlue->setScale(0.75f);
+    legendBlue->setColor({110, 160, 255});
+    m_mainLayer->addChildAtPosition(legendBlue, Anchor::Center, {-112.f, -81.f});
+
+    // ---- layer picker:  <  Layer: Default  > ----
+    auto prev = spry::makeRedButton("<", 34.f, this, menu_selector(CosmeticEditPopup::onLayer));
+    prev.item->setTag(-1);
+    m_buttonMenu->addChildAtPosition(prev.item, Anchor::Center, {-190.f, -104.f});
+    auto next = spry::makeRedButton(">", 34.f, this, menu_selector(CosmeticEditPopup::onLayer));
+    next.item->setTag(1);
+    m_buttonMenu->addChildAtPosition(next.item, Anchor::Center, {-34.f, -104.f});
+    m_layerLabel = CCLabelBMFont::create("Layer: Default", "bigFont.fnt");
+    m_layerLabel->setScale(0.45f);
+    m_mainLayer->addChildAtPosition(m_layerLabel, Anchor::Center, {-112.f, -104.f});
+    auto layerHint = CCLabelBMFont::create("Lower layers go behind more of the level", "chatFont.fnt");
+    layerHint->setScale(0.6f);
+    layerHint->setColor({255, 200, 200});
+    m_mainLayer->addChildAtPosition(layerHint, Anchor::Center, {-112.f, -127.f});
+
+    // ---- bars on the right: Scale, Crop Left / Right / Top / Bottom ----
+    float labelY[5] = {102.f, 66.f, 30.f, -6.f, -42.f};
+    float barY[5]   = {86.f, 50.f, 14.f, -22.f, -58.f};
+    for (int i = 0; i < 5; ++i) {
+        auto lb = CCLabelBMFont::create("", "bigFont.fnt");
+        lb->setScale(0.38f);
+        lb->setAnchorPoint(CCPoint(0.f, 0.5f));
+        m_mainLayer->addChildAtPosition(lb, Anchor::Center, {12.f, labelY[i]});
+        m_labels[i] = lb;
+    }
+    m_setBar[0] = addBar(m_mainLayer, {105.f, barY[0]}, 190.f, [this](float f) {
+        m_look.scale = 0.2f + f * 1.8f;
+        this->changed();
+    });
+    m_setBar[1] = addBar(m_mainLayer, {105.f, barY[1]}, 190.f, [this](float f) {
+        m_look.cropL = f * 0.9f;
+        if (m_look.cropL + m_look.cropR > 0.9f) { m_look.cropR = 0.9f - m_look.cropL; m_setBar[2](m_look.cropR / 0.9f); }
+        this->changed();
+    });
+    m_setBar[2] = addBar(m_mainLayer, {105.f, barY[2]}, 190.f, [this](float f) {
+        m_look.cropR = f * 0.9f;
+        if (m_look.cropL + m_look.cropR > 0.9f) { m_look.cropL = 0.9f - m_look.cropR; m_setBar[1](m_look.cropL / 0.9f); }
+        this->changed();
+    });
+    m_setBar[3] = addBar(m_mainLayer, {105.f, barY[3]}, 190.f, [this](float f) {
+        m_look.cropT = f * 0.9f;
+        if (m_look.cropT + m_look.cropB > 0.9f) { m_look.cropB = 0.9f - m_look.cropT; m_setBar[4](m_look.cropB / 0.9f); }
+        this->changed();
+    });
+    m_setBar[4] = addBar(m_mainLayer, {105.f, barY[4]}, 190.f, [this](float f) {
+        m_look.cropB = f * 0.9f;
+        if (m_look.cropT + m_look.cropB > 0.9f) { m_look.cropT = 0.9f - m_look.cropB; m_setBar[3](m_look.cropT / 0.9f); }
+        this->changed();
+    });
+
+    // ---- Reset / Done ----
+    auto reset = spry::makeRedButton("Reset", 90.f, this, menu_selector(CosmeticEditPopup::onReset), spry::OFF_GRAY);
+    m_buttonMenu->addChildAtPosition(reset.item, Anchor::Center, {55.f, -104.f});
+    auto done = spry::makeRedButton("Done", 90.f, this, menu_selector(CosmeticEditPopup::onDone), spry::BRIGHT_RED);
+    m_buttonMenu->addChildAtPosition(done.item, Anchor::Center, {155.f, -104.f});
+
+    // start the bars where the saved look is
+    m_setBar[0]((m_look.scale - 0.2f) / 1.8f);
+    m_setBar[1](m_look.cropL / 0.9f);
+    m_setBar[2](m_look.cropR / 0.9f);
+    m_setBar[3](m_look.cropT / 0.9f);
+    m_setBar[4](m_look.cropB / 0.9f);
+    this->refreshStage();
+
+    spry::bobAll(this);
+    spry::bobNode(m_title);
+    return true;
+}
+
+void CosmeticEditPopup::refreshStage() {
+    auto tex = spry::cosmetics::texture(m_cat);
+    if (!tex) return;
+    CCRect rect = spry::cosmetics::cropRect(tex->getContentSize(), m_look);
+    if (!m_img->getTextureRect().equals(rect)) m_img->setTextureRect(rect);
+    // same maths as in the level, just zoomed so you can see it
+    float base = spry::cosmetics::targetSize(m_cat) / std::max(1.f, std::max(rect.size.width, rect.size.height));
+    m_img->setScale(base * m_look.scale * EDIT_ZOOM);
+
+    m_labels[0]->setString(fmt::format("Scale: {:.2f}x", m_look.scale).c_str());
+    m_labels[1]->setString(fmt::format("Crop Left: {}%", static_cast<int>(std::round(m_look.cropL * 100.f))).c_str());
+    m_labels[2]->setString(fmt::format("Crop Right: {}%", static_cast<int>(std::round(m_look.cropR * 100.f))).c_str());
+    m_labels[3]->setString(fmt::format("Crop Top: {}%", static_cast<int>(std::round(m_look.cropT * 100.f))).c_str());
+    m_labels[4]->setString(fmt::format("Crop Bottom: {}%", static_cast<int>(std::round(m_look.cropB * 100.f))).c_str());
+    m_layerLabel->setString(fmt::format("Layer: {}", spry::cosmetics::layerName(m_look.layer)).c_str());
+}
+
+void CosmeticEditPopup::changed() {
+    spry::cosmetics::setLook(m_cat, m_look);
+    this->refreshStage();
+    if (m_parent) m_parent->refreshPreview();
+}
+
+void CosmeticEditPopup::onLayer(CCObject* sender) {
+    int step = static_cast<CCNode*>(sender)->getTag();
+    m_look.layer = (m_look.layer + step + 5) % 5;
+    this->changed();
+}
+
+void CosmeticEditPopup::onReset(CCObject*) {
+    m_look = spry::cosmetics::Look{};
+    m_setBar[0]((m_look.scale - 0.2f) / 1.8f);
+    for (int i = 1; i < 5; ++i) m_setBar[i](0.f);
+    this->changed();
+}
+
+void CosmeticEditPopup::onDone(CCObject*) { this->keyBackClicked(); }
 
 // ======================= AutoDecoratePopup =======================
 

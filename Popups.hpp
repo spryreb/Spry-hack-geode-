@@ -1,5 +1,7 @@
 #pragma once
 #include "Common.hpp"
+#include "Cosmetics.hpp"
+#include <functional>
 #include <vector>
 #include "Decorator.hpp"
 
@@ -49,10 +51,12 @@ class HacksPopup : public Popup {
 protected:
     CCLabelBMFont* m_noclipLabel = nullptr;
     CCLabelBMFont* m_speedLabel = nullptr;
+    CCLabelBMFont* m_unlockLabel = nullptr;
 
     bool init();
     void onNoclip(CCObject*);
     void onSpeedToggle(CCObject*);
+    void onUnlock(CCObject*);
 
 public:
     static HacksPopup* create();
@@ -61,17 +65,33 @@ public:
 // ---------- Bot: record / done / play ----------
 class BotPopup : public Popup {
 protected:
-    CCLabelBMFont* m_barLabel = nullptr;
+    // left: the list of replays (4 per page)
+    CCLabelBMFont* m_listHead = nullptr;
+    CCLabelBMFont* m_pageLabel = nullptr;
+    CCMenuItemSpriteExtra* m_rowItems[4] = {};
+    CCScale9Sprite* m_rowBG[4] = {};
+    CCLabelBMFont* m_rowLabel[4] = {};
+    int m_rowId[4] = {0, 0, 0, 0};
+    int m_page = 0;
+
+    // right: the line the selected replay drew
+    CCDrawNode* m_preview = nullptr;
+    CCLabelBMFont* m_noPath = nullptr;
+    CCLabelBMFont* m_info = nullptr;
+
     CCLabelBMFont* m_status = nullptr;
     CCLabelBMFont* m_mode = nullptr;
 
     bool init();
     void refresh();
+    void drawPreview(int id);
     void setStatus(std::string const& msg);
-    void onBar(CCObject*);
+    void onRow(CCObject*);
+    void onPage(CCObject*);
     void onRecord(CCObject*);
     void onDone(CCObject*);
     void onPlay(CCObject*);
+    void onDelete(CCObject*);
 
 public:
     static BotPopup* create();
@@ -117,6 +137,13 @@ protected:
     CCMenuItemSpriteExtra* m_removeItem = nullptr;
     CCLabelBMFont* m_status = nullptr;
 
+    // preview card (right side): category name, the picked image, and the pencil
+    CCNode* m_card = nullptr;
+    CCLabelBMFont* m_cardTitle = nullptr;
+    CCNode* m_imgHolder = nullptr;
+    CCLabelBMFont* m_noImg = nullptr;
+    CCMenuItemSpriteExtra* m_pencilItem = nullptr;
+
     bool init();
     void refresh();
     void setStatus(std::string const& msg, bool ok);
@@ -124,9 +151,33 @@ protected:
     void onCat(CCObject*);
     void onPick(CCObject*);
     void onRemove(CCObject*);
+    void onEdit(CCObject*);
 
 public:
     static PlayerCosmeticsPopup* create();
+    void refreshPreview();                       // redraw the preview card
+};
+
+// ---------- Edit a custom PNG: scale, crop, layer, with the hitbox shown ----------
+class CosmeticEditPopup : public Popup {
+protected:
+    int m_cat = 0;
+    Ref<PlayerCosmeticsPopup> m_parent;
+    spry::cosmetics::Look m_look;
+    CCSprite* m_img = nullptr;
+    CCLabelBMFont* m_labels[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
+    CCLabelBMFont* m_layerLabel = nullptr;
+    std::function<void(float)> m_setBar[5];      // move each bar to 0..1
+
+    bool init(int cat, PlayerCosmeticsPopup* parent);
+    void refreshStage();
+    void changed();                              // save + update the preview card
+    void onLayer(CCObject*);
+    void onReset(CCObject*);
+    void onDone(CCObject*);
+
+public:
+    static CosmeticEditPopup* create(int cat, PlayerCosmeticsPopup* parent);
 };
 
 // ---------- Auto Decorate picker ----------
