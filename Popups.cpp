@@ -13,7 +13,15 @@
 void SpryPopup::show() {
     m_noElasticity = true;                               // our effects replace the default pop
     Popup::show();
-    if (m_closeBtn) m_closeBtn->setTarget(this, menu_selector(SpryPopup::onCloseFx));
+    // The stock X is a geode::Button (no way to change what it does), so a normal GD close button takes its
+    // place: it plays the exit effect and then closes. (The main Spry menu hides the stock X and has its own.)
+    if (m_closeBtn && m_closeBtn->isVisible() && m_closeBtn->getParent()) {
+        auto spr = CCSprite::createWithSpriteFrameName("GJ_closeBtn_001.png");
+        auto btn = CCMenuItemSpriteExtra::create(spr, nullptr, this, menu_selector(SpryPopup::onCloseFx));
+        btn->setPosition(m_closeBtn->getPosition());
+        m_closeBtn->getParent()->addChild(btn);
+        m_closeBtn->setVisible(false);
+    }
     if (spry::g_menuFx && !m_customEnter) spry::fx::playEnter(m_mainLayer, m_buttonMenu, m_bgSprite);
 }
 
