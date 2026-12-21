@@ -12,7 +12,7 @@ namespace {
     std::string fileKey(int s) { return "click-file-" + slotName(s); }
     std::string nameKey(int s) { return "click-name-" + slotName(s); }
 
-    std::filesystem::path saveDir() { return Mod::get()->getSaveDir(); }
+    std::filesystem::path saveDir() { return std::filesystem::path(Mod::get()->getSaveDir().string()); }
 
     int s_state[2] = {-1, -1};     // -1 = not checked yet, 0 = no sound, 1 = has a sound
 
@@ -63,7 +63,7 @@ void pick(int slot, std::function<void(std::string, bool)> done) {
                 done("Cancelled.", false);
                 return;
             }
-            std::filesystem::path src = *picked;
+            std::filesystem::path src(picked->string());      // through a string: works with any path type
             std::string ext = lower(src.extension().string());
             static char const* ok[] = {".ogg", ".mp3", ".wav", ".mp4", ".m4a", ".flac", ".aac"};
             if (std::find(std::begin(ok), std::end(ok), ext) == std::end(ok)) {

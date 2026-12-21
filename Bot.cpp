@@ -115,13 +115,19 @@ namespace {
     }
 
     // replays live in their own files (a long line is big), older ones are still read from the save value
+    // The game's save-folder type is turned into a plain std::filesystem path through a string,
+    // so this compiles no matter what exact path type the game library uses.
+    std::filesystem::path botsDir() {
+        return std::filesystem::path(Mod::get()->getSaveDir().string()) / "bots";
+    }
+
     std::filesystem::path dataFile(int id) {
-        return Mod::get()->getSaveDir() / "bots" / (std::to_string(id) + ".sbot");
+        return botsDir() / (std::to_string(id) + ".sbot");
     }
 
     bool writeData(int id, std::string const& text) {
         std::error_code ec;
-        std::filesystem::create_directories(Mod::get()->getSaveDir() / "bots", ec);
+        std::filesystem::create_directories(botsDir(), ec);
         std::ofstream f(dataFile(id), std::ios::binary);
         if (!f) return false;
         f << text;
