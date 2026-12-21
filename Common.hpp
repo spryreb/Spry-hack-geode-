@@ -45,6 +45,41 @@ namespace spry {
     std::vector<std::string> activeHackNames();     // names of the hacks that are on right now
     bool disableAllHacks();                          // switch the level hacks off, true if any were on
 
+    // ---- Levels tab ----
+    inline bool g_lvAllPlatformer = false, g_lvAntiKick = false, g_lvNoShake = false, g_lvAutoKill = false;
+    inline bool g_lvAutoLDM = false, g_lvAutoCoins = false, g_lvAutoSong = false, g_lvAutoClick = false;
+    inline bool g_lvCheatDot = false, g_lvDuelClicks = false, g_lvForcePlat = false, g_lvInstant = false;
+    inline bool g_lvJump = false, g_lvLayoutBtn = false, g_lvPauseComplete = false, g_lvPracticeFix = false;
+    inline bool g_lvRespawnFix = false, g_lvExtrap = false;
+    inline int  g_killPercent = 50;       // Auto Kill At %: the percent where you die
+    inline int  g_clickCps    = 10;       // Auto Clicker: clicks per second
+    inline bool g_layoutMode  = false;    // "Layout Mode" box in the pause-menu layout panel
+    inline bool g_levelLDM    = false;    // "LDM" box in the layout panel
+
+    // ---- Settings: performance + menu effects ----
+    inline bool g_perfBoost = false;      // Performance Boost: higher FPS + lighter particles
+    inline int  g_perfFps   = 120;        // the FPS Performance Boost asks for
+    inline bool g_menuFx    = true;       // random enter / exit effects on the menus
+    void setPerfBoost(bool v);
+    void setPerfFps(int v);
+    void setMenuFx(bool v);
+    void applyPerf();                     // push the FPS / draw settings to the game
+
+    struct LevelHack {
+        char const* id;       // saved name
+        char const* label;    // shown on the button
+        bool* flag;           // the on / off switch
+        bool cheat;           // counts as cheating for the Cheat Indicator
+        int gear;             // 0 = no gear, 1 = kill percent, 2 = clicks per second
+    };
+    std::vector<LevelHack> const& levelHacks();
+    void setLevelHack(int index, bool on);
+    void setKillPercent(int v);
+    void setClickCps(int v);
+    void setLayoutMode(bool v);
+    void setLevelLDM(bool v);
+    bool isCheating();                    // is any cheat on right now?
+
     // Creator (level editor) hacks
     inline bool g_verifyHack   = false;   // upload without verifying
     inline bool g_noZoomLimit  = false;   // editor zoom has no limit

@@ -34,6 +34,14 @@ namespace spry {
         g_verifyHack  = m->getSavedValue<bool>("verify-hack", false);
         g_noZoomLimit = m->getSavedValue<bool>("no-zoom-limit", false);
         g_smoothTrails = m->getSavedValue<bool>("smooth-trails", false);
+        for (auto const& h : levelHacks()) *h.flag = m->getSavedValue<bool>(std::string("lv-") + h.id, false);
+        g_killPercent = std::clamp(m->getSavedValue<int>("kill-percent", 50), 1, 100);
+        g_clickCps    = std::clamp(m->getSavedValue<int>("click-cps", 10), 1, 60);
+        g_layoutMode  = m->getSavedValue<bool>("layout-mode", false);
+        g_levelLDM    = m->getSavedValue<bool>("level-ldm", false);
+        g_perfBoost   = m->getSavedValue<bool>("perf-boost", false);
+        g_perfFps     = std::clamp(m->getSavedValue<int>("perf-fps", 120), 30, 360);
+        g_menuFx      = m->getSavedValue<bool>("menu-fx", true);
     }
 
     void setNoclip(bool v)      { g_noclip = v;      Mod::get()->setSavedValue<bool>("noclip", v); }
@@ -53,6 +61,60 @@ namespace spry {
     void setNoZoomLimit(bool v)  { g_noZoomLimit = v;  Mod::get()->setSavedValue<bool>("no-zoom-limit", v); }
     void setSmoothTrails(bool v) { g_smoothTrails = v; Mod::get()->setSavedValue<bool>("smooth-trails", v); }
 
+    std::vector<LevelHack> const& levelHacks() {
+        static std::vector<LevelHack> v = {
+            {"all-plat",   "All Platformer Modes",  &g_lvAllPlatformer, false, 0},
+            {"anti-kick",  "Anti Level Kick",       &g_lvAntiKick,      false, 0},
+            {"no-shake",   "Auto Disable Shake",    &g_lvNoShake,       false, 0},
+            {"auto-kill",  "Auto Kill At %",        &g_lvAutoKill,      false, 1},
+            {"auto-ldm",   "Auto Low Detail",       &g_lvAutoLDM,       false, 0},
+            {"auto-coins", "Auto Pick Up Coins",    &g_lvAutoCoins,     true,  0},
+            {"auto-song",  "Auto Song Download",    &g_lvAutoSong,      false, 0},
+            {"auto-click", "Auto Clicker",          &g_lvAutoClick,     true,  2},
+            {"cheat-dot",  "Cheat Indicator",       &g_lvCheatDot,      false, 0},
+            {"duel-click", "Duel Clicks",           &g_lvDuelClicks,    false, 0},
+            {"extrap",     "Frame Extrapolation",   &g_lvExtrap,        false, 0},
+            {"force-plat", "Force Platformer",      &g_lvForcePlat,     false, 0},
+            {"instant",    "Instant Complete",      &g_lvInstant,       true,  0},
+            {"jump",       "Jump Hack",             &g_lvJump,          true,  0},
+            {"layout-btn", "Enable Layout Button",  &g_lvLayoutBtn,     false, 0},
+            {"pause-comp", "Pause During Complete", &g_lvPauseComplete, false, 0},
+            {"prac-fix",   "Practice Fix",          &g_lvPracticeFix,   false, 0},
+            {"respawn",    "Respawn Lag Fix",       &g_lvRespawnFix,    false, 0},
+        };
+        return v;
+    }
+
+    void setLevelHack(int index, bool on) {
+        auto const& v = levelHacks();
+        if (index < 0 || index >= static_cast<int>(v.size())) return;
+        *v[static_cast<size_t>(index)].flag = on;
+        Mod::get()->setSavedValue<bool>(std::string("lv-") + v[static_cast<size_t>(index)].id, on);
+    }
+    void setKillPercent(int v) { g_killPercent = std::clamp(v, 1, 100); Mod::get()->setSavedValue<int>("kill-percent", g_killPercent); }
+    void setClickCps(int v)    { g_clickCps = std::clamp(v, 1, 60);     Mod::get()->setSavedValue<int>("click-cps", g_clickCps); }
+    void setLayoutMode(bool v) { g_layoutMode = v; Mod::get()->setSavedValue<bool>("layout-mode", v); }
+    void setLevelLDM(bool v)   { g_levelLDM = v;   Mod::get()->setSavedValue<bool>("level-ldm", v); }
+    void setPerfBoost(bool v)  { g_perfBoost = v;  Mod::get()->setSavedValue<bool>("perf-boost", v); }
+    void setPerfFps(int v)     { g_perfFps = std::clamp(v, 30, 360); Mod::get()->setSavedValue<int>("perf-fps", g_perfFps); }
+    void setMenuFx(bool v)     { g_menuFx = v;     Mod::get()->setSavedValue<bool>("menu-fx", v); }
+
+    // Performance Boost: asks the game for more frames per second and turns the (useless in 2D) depth test off.
+    // Turning it off puts nothing back on purpose: restart the game to get your normal FPS limit back.
+    void applyPerf() {
+        if (!g_perfBoost) return;
+        auto d = CCDirector::sharedDirector();
+        d->setAnimationInterval(1.0 / static_cast<double>(std::max(30, g_perfFps)));
+        d->setDepthTest(false);
+    }
+
+    bool isCheating() {
+        if (g_noclip || g_speedOn) return true;
+        if (bot::mode() == bot::Mode::Playing) return true;
+        for (auto const& h : levelHacks()) if (h.cheat && *h.flag) return true;
+        return false;
+    }
+
     std::vector<std::string> activeHackNames() {
         std::vector<std::string> v;
         if (g_noclip) v.push_back("Noclip");
@@ -64,6 +126,13 @@ namespace spry {
         if (g_verifyHack) v.push_back("Verify Hack");
         if (g_noZoomLimit) v.push_back("No Zoom Limit");
         if (g_smoothTrails) v.push_back("Smooth Editor Trail");
+        for (auto const& h : levelHacks()) {
+            if (!*h.flag) continue;
+            std::string id = h.id;
+            if (id == "auto-kill") v.push_back(fmt::format("Auto Kill At {}%", g_killPercent));
+            else if (id == "auto-click") v.push_back(fmt::format("Auto Clicker {} CPS", g_clickCps));
+            else v.push_back(h.label);
+        }
         return v;
     }
 

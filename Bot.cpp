@@ -1,13 +1,15 @@
 #include "Bot.hpp"
 #include <sstream>
 #include <iomanip>
+#include <fstream>
+#include <filesystem>
 #include <algorithm>
 
 namespace spry::bot {
 namespace {
     constexpr int    MAX_REPLAYS = 30;
-    constexpr int    PATH_STEP   = 6;        // one path point every 6 physics steps
-    constexpr size_t MAX_PATH    = 12000;
+    constexpr int    PATH_STEP   = 2;        // one path point every 2 physics steps (the bot follows this line)
+    constexpr size_t MAX_PATH    = 60000;
 
     Mode   g_mode = Mode::Idle;
     Data   g_cur;                            // what is being recorded
@@ -47,14 +49,19 @@ namespace {
 
     std::string serialize(Data const& d) {
         std::ostringstream f;
-        f << "SBOT3\n" << clean(d.levelKey) << '\n' << clean(d.levelName) << '\n';
+        f << "SBOT4\n" << clean(d.levelKey) << '\n' << clean(d.levelName) << '\n';
         f << d.inputs.size() << '\n';
         for (auto const& i : d.inputs) {
             f << i.frame << ' ' << (i.down ? 1 : 0) << ' ' << i.button << ' ' << (i.p1 ? 1 : 0) << ' ' << i.half << '\n';
         }
         f << d.path.size() << '\n';
-        f << std::fixed << std::setprecision(1);
-        for (auto const& p : d.path) f << p.frame << ' ' << p.x << ' ' << p.y << '\n';
+        int pf = 0, px = 0, py = 0;                    // the line is saved as small steps, so the file stays small
+        for (auto const& p : d.path) {
+            int ix = static_cast<int>(std::lround(p.x * 10.f));
+            int iy = static_cast<int>(std::lround(p.y * 10.f));
+            f << (p.frame - pf) << ' ' << (ix - px) << ' ' << (iy - py) << '\n';
+            pf = p.frame; px = ix; py = iy;
+        }
         return f.str();
     }
 
@@ -63,7 +70,8 @@ namespace {
         std::string magic;
         std::getline(f, magic);
         Data d;
-        if (magic == "SBOT3") {
+        if (magic == "SBOT3" || magic == "SBOT4") {
+            bool delta = (magic == "SBOT4");
             std::getline(f, d.levelKey);
             std::getline(f, d.levelName);
             size_t n = 0;
@@ -76,10 +84,18 @@ namespace {
             }
             size_t m = 0;
             if (f >> m) {
+                int pf = 0, px = 0, py = 0;
                 for (size_t k = 0; k < m; ++k) {
-                    int fr; float x, y;
-                    if (!(f >> fr >> x >> y)) break;
-                    d.path.push_back({fr, x, y});
+                    if (delta) {
+                        int df, dx, dy;
+                        if (!(f >> df >> dx >> dy)) break;
+                        pf += df; px += dx; py += dy;
+                        d.path.push_back({pf, static_cast<float>(px) / 10.f, static_cast<float>(py) / 10.f});
+                    } else {
+                        int fr; float x, y;
+                        if (!(f >> fr >> x >> y)) break;
+                        d.path.push_back({fr, x, y});
+                    }
                 }
             }
         } else if (magic == "SBOT1" || magic == "SBOT2") {       // old single-bot saves
@@ -98,9 +114,34 @@ namespace {
         return true;
     }
 
+    // replays live in their own files (a long line is big), older ones are still read from the save value
+    std::filesystem::path dataFile(int id) {
+        return Mod::get()->getSaveDir() / "bots" / (std::to_string(id) + ".sbot");
+    }
+
+    bool writeData(int id, std::string const& text) {
+        std::error_code ec;
+        std::filesystem::create_directories(Mod::get()->getSaveDir() / "bots", ec);
+        std::ofstream f(dataFile(id), std::ios::binary);
+        if (!f) return false;
+        f << text;
+        return static_cast<bool>(f);
+    }
+
     bool loadData(int id, Data& out) {
+        std::ifstream f(dataFile(id), std::ios::binary);
+        if (f) {
+            std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            if (!text.empty() && parse(text, out)) return true;
+        }
         auto text = Mod::get()->getSavedValue<std::string>(dataKey(id), "");
         return !text.empty() && parse(text, out);
+    }
+
+    void eraseData(int id) {
+        std::error_code ec;
+        std::filesystem::remove(dataFile(id), ec);
+        Mod::get()->setSavedValue<std::string>(dataKey(id), "");
     }
 
     void saveIndex() {
@@ -127,10 +168,11 @@ namespace {
         m.name = fmt::format("{} #{}", d.levelName.empty() ? std::string("Replay") : d.levelName, m.id);
         m.clicks = clicks(d);
         m.frames = d.lastFrame;
-        Mod::get()->setSavedValue<std::string>(dataKey(m.id), serialize(d));
+        std::string text = serialize(d);
+        if (!writeData(m.id, text)) Mod::get()->setSavedValue<std::string>(dataKey(m.id), text);   // no file access: keep it in the save
         g_list.insert(g_list.begin(), m);
         while (static_cast<int>(g_list.size()) > MAX_REPLAYS) {          // drop the oldest
-            Mod::get()->setSavedValue<std::string>(dataKey(g_list.back().id), "");
+            eraseData(g_list.back().id);
             g_list.pop_back();
         }
         g_sel = m.id;
@@ -247,7 +289,7 @@ std::string remove(int id) {
     auto m = metaOf(id);
     if (!m) return "Nothing selected.";
     std::string name = m->name;
-    Mod::get()->setSavedValue<std::string>(dataKey(id), "");
+    eraseData(id);
     g_list.erase(std::remove_if(g_list.begin(), g_list.end(), [id](Meta const& x) { return x.id == id; }), g_list.end());
     if (g_sel == id) g_sel = g_list.empty() ? 0 : g_list.front().id;
     if (g_cacheId == id) g_cacheId = 0;
@@ -343,6 +385,20 @@ bool blocksUser() { return g_mode == Mode::Playing && !g_inject; }
 
 void onLevelEnd() {
     if (g_mode == Mode::Playing) g_mode = Mode::Idle;
+}
+
+bool pathAt(int frame, float& x, float& y) {
+    auto const& p = g_play.path;
+    if (g_mode != Mode::Playing || p.size() < 2) return false;
+    if (frame < p.front().frame || frame > p.back().frame) return false;
+    auto it = std::lower_bound(p.begin(), p.end(), frame, [](PathPoint const& a, int f) { return a.frame < f; });
+    if (it == p.begin()) { x = it->x; y = it->y; return true; }
+    auto const& b = *it;
+    auto const& a = *(it - 1);
+    float t = (b.frame == a.frame) ? 0.f : static_cast<float>(frame - a.frame) / static_cast<float>(b.frame - a.frame);
+    x = a.x + (b.x - a.x) * t;
+    y = a.y + (b.y - a.y) * t;
+    return true;
 }
 
 std::vector<PathPoint> const& playPath() { return g_play.path; }

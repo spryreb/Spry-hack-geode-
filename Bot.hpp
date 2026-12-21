@@ -67,6 +67,9 @@ namespace spry::bot {
     bool injecting();
     void setInjecting(bool v);
 
+    // where the recorded player was at a given physics step (smoothly between the saved points)
+    bool pathAt(int frame, float& x, float& y);
+
     // the replay that is playing right now (for drawing its line in the level)
     std::vector<PathPoint> const& playPath();
     std::vector<Input> const& playInputs();

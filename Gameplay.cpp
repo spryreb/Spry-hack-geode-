@@ -11,6 +11,8 @@
 #include "Common.hpp"
 #include "Bot.hpp"
 #include "Cosmetics.hpp"
+#include "Levels.hpp"
+#include "Sounds.hpp"
 
 using namespace geode::prelude;
 
@@ -249,7 +251,9 @@ static void buildFrameCounter(CCNode* parent) {
 // ================= PlayLayer: frame counter, bot setup, rainbow icons, custom icons, noclip =================
 class $modify(SpryPlayLayer, PlayLayer) {
     bool init(GJGameLevel* level, bool dontCreateObjects) {
+        spry::levels::beforeInit(level);             // Auto Low Detail / Auto Disable Shake need to be set before loading
         if (!PlayLayer::init(level, dontCreateObjects)) return false;
+        spry::levels::afterInit(this);               // Force Platformer, Cheat Indicator, Layout Mode ...
         s_frame = 1;
         s_hidden.clear();
         std::fill(std::begin(s_counts), std::end(s_counts), 0);
@@ -294,12 +298,10 @@ class $modify(SpryPlayLayer, PlayLayer) {
             }
         }
 
+        spry::levels::extrapolate(this, dt);         // Frame Extrapolation (before the icon is placed so it moves too)
         this->applyCustomIcons();
 
-        // while recording, remember where player 1 is (this becomes the line you see when the bot plays)
-        if (spry::bot::mode() == spry::bot::Mode::Recording && m_player1) {
-            spry::bot::recordPos(m_gameState.m_currentProgress, m_player1->getPositionX(), m_player1->getPositionY());
-        }
+        spry::levels::postUpdate(this, dt);          // Auto Kill, Auto Clicker, Instant Complete, Practice Fix ...
     }
 
     // Player Cosmetics: swap the stock icon for the PNG the user picked
@@ -374,6 +376,7 @@ class $modify(SpryPlayLayer, PlayLayer) {
         PlayLayer::resetLevel();
         spry::bot::onReset(m_gameState.m_currentProgress);
         for (int i = 0; i < 2; ++i) setKey(this, i, false);
+        spry::levels::onReset(this);
     }
 
     // The level finished: the replay is over, so the user's clicks work again
@@ -388,6 +391,7 @@ class $modify(SpryPlayLayer, PlayLayer) {
     // Noclip: survive spikes and walls
     void destroyPlayer(PlayerObject* player, GameObject* object) {
         if (spry::g_noclip) return;
+        if (spry::bot::mode() == spry::bot::Mode::Playing) return;     // the bot can't be killed: no spikes, no walls
         PlayLayer::destroyPlayer(player, object);
     }
 };
@@ -401,7 +405,14 @@ class $modify(SpryPlayer, PlayerObject) {
         // while a replay runs the bot owns the controls: the user's taps do nothing
         if (isPlayer && spry::bot::blocksUser()) return false;
 
+        if (isPlayer && button == PlayerButton::Jump) spry::levels::jumpHack(this);     // Jump Hack: mid-air jumps
+
         bool ret = PlayerObject::pushButton(button);
+
+        if (isPlayer && button == PlayerButton::Jump && this == pl->m_player1) {
+            spry::levels::onUserButton(true);
+            spry::sounds::play(spry::sounds::PRESS);               // your custom first-click sound
+        }
 
         if (isPlayer && button == PlayerButton::Jump && spry::g_keystrokes) {
             setKey(pl, this == pl->m_player1 ? 0 : 1, true);
@@ -440,6 +451,11 @@ class $modify(SpryPlayer, PlayerObject) {
 
         bool ret = PlayerObject::releaseButton(button);
 
+        if (isPlayer && button == PlayerButton::Jump && this == pl->m_player1) {
+            spry::levels::onUserButton(false);
+            spry::sounds::play(spry::sounds::RELEASE);             // your custom release sound
+        }
+
         if (isPlayer && button == PlayerButton::Jump && spry::g_keystrokes) {
             setKey(pl, this == pl->m_player1 ? 0 : 1, false);
         }
@@ -453,6 +469,10 @@ class $modify(SpryBase, GJBaseGameLayer) {
         // give the game back its real icon visibility before it runs (see s_hidden above)
         if (static_cast<GJBaseGameLayer*>(this) == static_cast<GJBaseGameLayer*>(PlayLayer::get())) {
             restoreStockIcons();
+            spry::levels::restoreExtrap(PlayLayer::get());      // Frame Extrapolation: the game must see the real positions
+        }
+        if (static_cast<GJBaseGameLayer*>(this) == static_cast<GJBaseGameLayer*>(PlayLayer::get())) {
+            dt = spry::levels::adjustDt(dt);         // Respawn Lag Fix
         }
         if (spry::g_smoothTrails) {
             if (auto ed = LevelEditorLayer::get()) {
@@ -469,6 +489,17 @@ class $modify(SpryBase, GJBaseGameLayer) {
         GJBaseGameLayer* self = this;
         GJBaseGameLayer* pl = PlayLayer::get();
         s_tick = isHalfTick ? 1 : 0;       // remember which tick this is, so clicks land on the exact same one
+        if (self == pl && m_player1) {
+            int frame0 = m_gameState.m_currentProgress;
+            if (spry::bot::mode() == spry::bot::Mode::Recording) {
+                // the line is recorded at the START of each physics step ...
+                spry::bot::recordPos(frame0, m_player1->getPositionX(), m_player1->getPositionY());
+            } else if (spry::bot::mode() == spry::bot::Mode::Playing) {
+                // ... and the bot puts the player back on that exact line at the start of the same step
+                float lx, ly;
+                if (spry::bot::pathAt(frame0, lx, ly)) m_player1->setPosition(CCPoint(lx, ly));
+            }
+        }
         if (self == pl && spry::bot::mode() == spry::bot::Mode::Playing) {
             spry::bot::Input in;
             int frame = m_gameState.m_currentProgress;
@@ -492,6 +523,11 @@ class $modify(SpryBase, GJBaseGameLayer) {
             }
         }
         GJBaseGameLayer::handleButton(down, button, isPlayer1);
+
+        // Duel Clicks: a click on either side presses BOTH players
+        if (self == pl && spry::levels::duelClicks(this)) {
+            GJBaseGameLayer::handleButton(down, button, !isPlayer1);
+        }
     }
 };
 
@@ -507,6 +543,11 @@ class $modify(SprySched, CCScheduler) {
 class $modify(SpryParticles, CCParticleSystemQuad) {
     void draw() {
         if (spry::g_noParticles) return;
+        if (spry::g_perfBoost) {                  // Performance Boost: big particle systems are drawn every other frame
+            static unsigned s_pf = 0;
+            ++s_pf;
+            if (this->getParticleCount() > 60 && (s_pf & 1u)) return;
+        }
         CCParticleSystemQuad::draw();
     }
 };

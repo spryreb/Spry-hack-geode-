@@ -1,3 +1,14 @@
+# v1.7.0
+- Menus: random enter and exit effects (buttons fly, spin, drop, burst, implode and sometimes explode), can be switched off in Settings
+- Bot: can't be killed while it plays (no spikes, no walls) and is put back on the recorded line at every physics step (the line is now saved every 2 steps, in its own file)
+- Settings: Custom Click Sounds (a first-click sound and a release sound, any .ogg / .mp3 / .wav / .m4a / .mp4)
+- Settings: Performance Boost (more FPS, lighter particles) with an FPS gear
+- Levels: Frame Extrapolation
+
+# v1.6.0
+- New Levels tab with 17 level hacks: All Platformer Modes, Anti Level Kick, Auto Disable Shake, Auto Kill At % (gear = percent), Auto Low Detail, Auto Pick Up Coins, Auto Song Download, Auto Clicker (gear = clicks per second), Cheat Indicator, Duel Clicks, Force Platformer, Instant Complete, Jump Hack, Enable Layout Button, Pause During Complete, Practice Fix, Respawn Lag Fix
+- Layout button in the pause menu: LDM box + Layout Mode box (decoration hidden, saws stop, orbs don't pulse)
+
 # v1.5.0
 - Player Cosmetics: new "Second Duel Icon" menu (cube, ball, ship, ufo, spider, swing, wave) for player 2 in duels - same PNG picker, remove, crop, drag, hitbox and background colour as the normal icons
 - Cosmetics editor: drag the image to move it, hitboxes are outlines only, background colour can be any colour
