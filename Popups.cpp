@@ -1,9 +1,40 @@
 #include "Popups.hpp"
+#include "Levels.hpp"
+#include "Fx.hpp"
+#include "Sounds.hpp"
 #include "Bot.hpp"
 #include "Cosmetics.hpp"
 #include <algorithm>
 #include <vector>
 #include <functional>
+
+// ======================= SpryPopup: random enter / exit effects =======================
+
+void SpryPopup::show() {
+    m_noElasticity = true;                               // our effects replace the default pop
+    Popup::show();
+    if (m_closeBtn) m_closeBtn->setTarget(this, menu_selector(SpryPopup::onCloseFx));
+    if (spry::g_menuFx && !m_customEnter) spry::fx::playEnter(m_mainLayer, m_buttonMenu, m_bgSprite);
+}
+
+void SpryPopup::onCloseFx(CCObject*) { this->keyBackClicked(); }
+
+void SpryPopup::keyBackClicked() {
+    if (m_closing) return;
+    if (!spry::g_menuFx || !m_mainLayer) {
+        Popup::keyBackClicked();
+        return;
+    }
+    m_closing = true;
+    if (m_buttonMenu) m_buttonMenu->setEnabled(false);   // no more taps while it blows up
+    float t = spry::fx::playExit(m_mainLayer, m_buttonMenu, m_bgSprite);
+    m_mainLayer->runAction(CCSequence::create(
+        CCDelayTime::create(t),
+        CCCallFunc::create(this, callfunc_selector(SpryPopup::finishClose)),
+        nullptr));
+}
+
+void SpryPopup::finishClose() { Popup::keyBackClicked(); }
 
 // Menu entry animation (based on your video): the red panel flips in tilted and settles flat,
 // the title fades in, then the buttons come in one by one: left ones pop, right ones slide in from the right.
@@ -328,6 +359,31 @@ CCNode* makePencilIcon() {
     return icon;
 }
 
+// a round red button with a little gear drawn on it
+CCNode* makeGearIcon() {
+    auto icon = CCNode::create();
+    icon->setContentSize(CCSize(28.f, 28.f));
+    icon->setAnchorPoint(CCPoint(0.5f, 0.5f));
+
+    auto bg = CCDrawNode::create();
+    bg->drawDot(CCPoint(14.f, 14.f), 14.f, ccc4f(0.45f, 0.03f, 0.05f, 1.f));
+    bg->drawDot(CCPoint(14.f, 14.f), 12.5f, ccc4f(0.86f, 0.10f, 0.13f, 1.f));
+    icon->addChild(bg);
+
+    auto gear = CCDrawNode::create();
+    std::vector<CCPoint> pts;
+    for (int i = 0; i < 32; ++i) {                      // 8 teeth: two points out, two points in
+        float a = 6.2831853f * static_cast<float>(i) / 32.f;
+        float r = (i % 4 < 2) ? 9.5f : 7.2f;
+        pts.push_back(CCPoint(std::cos(a) * r, std::sin(a) * r));
+    }
+    gear->drawPolygon(pts.data(), 32, ccc4f(0.95f, 0.95f, 0.95f, 1.f), 0.f, ccc4f(0.f, 0.f, 0.f, 0.f));
+    gear->drawDot(CCPoint(0.f, 0.f), 3.2f, ccc4f(0.55f, 0.05f, 0.07f, 1.f));
+    gear->setPosition(CCPoint(14.f, 14.f));
+    icon->addChild(gear);
+    return icon;
+}
+
 constexpr float BAR_W = 230.f;     // transparency bar length
 constexpr float PAD_W = 260.f;     // key-position pad (a tiny copy of the screen)
 constexpr float PAD_H = 146.f;
@@ -416,19 +472,28 @@ bool SpryMenu::init() {
     auto creator = flatButton("Creator", 90.f, this, menu_selector(SpryMenu::onCreator));
     m_buttonMenu->addChildAtPosition(creator.item, Anchor::Center, {-41.f, -8.f});
 
-    for (auto b : {hacks.bg, cosmic.bg, bot.bg, deco.bg, player.bg, fc.bg, settings.bg, creator.bg}) m_btnBgs.push_back(b);
+    // Levels button (middle, top)
+    auto levels = flatButton("Levels", 90.f, this, menu_selector(SpryMenu::onLevels));
+    m_buttonMenu->addChildAtPosition(levels.item, Anchor::Center, {-41.f, 41.f});
+
+    for (auto b : {hacks.bg, cosmic.bg, bot.bg, deco.bg, player.bg, fc.bg, settings.bg, creator.bg, levels.bg}) m_btnBgs.push_back(b);
     this->applyOpacity();
 
-    playSpryIntro(panel, title, {
-        {hacks.item,  false},
-        {cosmic.item, false},
-        {bot.item,    false},
-        {settings.item, false},
-        {creator.item, false},
-        {deco.item,   true},
-        {player.item, true},
-        {fc.item,     true},
-    });
+    // Sometimes the original "flip in" intro, otherwise one of the random enter effects (played in show())
+    if (!spry::g_menuFx || spry::fx::pickClassic()) {
+        m_customEnter = true;
+        playSpryIntro(panel, title, {
+            {hacks.item,  false},
+            {cosmic.item, false},
+            {bot.item,    false},
+            {settings.item, false},
+            {creator.item, false},
+            {levels.item, false},
+            {deco.item,   true},
+            {player.item, true},
+            {fc.item,     true},
+        });
+    }
 
     // the panel fades in up to the saved transparency
     auto target = static_cast<GLubyte>(std::clamp(spry::g_menuOpacity, 10, 100) * 255 / 100);
@@ -444,6 +509,7 @@ bool SpryMenu::init() {
 void SpryMenu::onCloseX(CCObject*) { this->keyBackClicked(); }
 void SpryMenu::onSettings(CCObject*) { SettingsPopup::create()->show(); }
 void SpryMenu::onCreator(CCObject*) { CreatorPopup::create()->show(); }
+void SpryMenu::onLevels(CCObject*) { LevelsPopup::create()->show(); }
 
 void SpryMenu::onHacks(CCObject*)  { HacksPopup::create()->show(); }
 void SpryMenu::onBot(CCObject*)    { BotPopup::create()->show(); }
@@ -476,14 +542,14 @@ void SettingsPopup::setTransparency(int t) {
 }
 
 bool SettingsPopup::init() {
-    if (!Popup::init(320.f, 330.f)) return false;
+    if (!Popup::init(480.f, 330.f)) return false;
     this->setTitle("Settings");
     redStyle(m_title, m_bgSprite);
 
     // ---- menu transparency + scroll bar ----
     m_opLabel = CCLabelBMFont::create("Menu Transparency: 0%", "bigFont.fnt");
     m_opLabel->setScale(0.5f);
-    m_mainLayer->addChildAtPosition(m_opLabel, Anchor::Center, {0.f, 118.f});
+    m_mainLayer->addChildAtPosition(m_opLabel, Anchor::Center, {-80.f, 118.f});
 
     auto barBox = CCNode::create();
     barBox->setContentSize(CCSize(BAR_W + 20.f, 30.f));
@@ -506,18 +572,18 @@ bool SettingsPopup::init() {
     barArea->onBegin = [setFromX](CCPoint p) { setFromX(p.x); return true; };
     barArea->onMove = [setFromX](CCPoint p) { setFromX(p.x); };
     barBox->addChild(barArea);
-    m_mainLayer->addChildAtPosition(barBox, Anchor::Center, {0.f, 92.f});
+    m_mainLayer->addChildAtPosition(barBox, Anchor::Center, {-80.f, 92.f});
     this->setTransparency(100 - spry::g_menuOpacity);
 
     // ---- keystrokes on / off ----
     auto ks = spry::makeRedButton(spry::onoff("Keystrokes", spry::g_keystrokes).c_str(), 250.f, this, menu_selector(SettingsPopup::onKeystrokes));
     m_ksLabel = ks.label;
-    m_buttonMenu->addChildAtPosition(ks.item, Anchor::Center, {0.f, 52.f});
+    m_buttonMenu->addChildAtPosition(ks.item, Anchor::Center, {-80.f, 52.f});
 
     auto hint = CCLabelBMFont::create("Drag P1 / P2 to place them", "chatFont.fnt");
     hint->setScale(0.7f);
     hint->setColor({255, 200, 200});
-    m_mainLayer->addChildAtPosition(hint, Anchor::Center, {0.f, 26.f});
+    m_mainLayer->addChildAtPosition(hint, Anchor::Center, {-80.f, 26.f});
 
     // ---- key position pad: a tiny copy of the screen ----
     auto pad = CCNode::create();
@@ -566,11 +632,55 @@ bool SettingsPopup::init() {
         m_drag = -1;
     };
     pad->addChild(padArea, 3);
-    m_mainLayer->addChildAtPosition(pad, Anchor::Center, {0.f, -52.f});
+    m_mainLayer->addChildAtPosition(pad, Anchor::Center, {-80.f, -52.f});
+
+    // ---- right column: click sounds, performance, menu effects ----
+    constexpr float RX = 165.f;
+    auto snd = spry::makeRedButton("Custom Click Sounds", 150.f, this, menu_selector(SettingsPopup::onSounds), spry::BRIGHT_RED);
+    m_buttonMenu->addChildAtPosition(snd.item, Anchor::Center, {RX, 80.f});
+
+    auto perf = spry::makeRedButton(spry::onoff("Performance Boost", spry::g_perfBoost).c_str(), 112.f, this, menu_selector(SettingsPopup::onPerf));
+    m_perfLabel = perf.label;
+    m_buttonMenu->addChildAtPosition(perf.item, Anchor::Center, {RX - 19.f, 30.f});
+    auto gear = CCMenuItemSpriteExtra::create(makeGearIcon(), nullptr, this, menu_selector(SettingsPopup::onPerfGear));
+    m_buttonMenu->addChildAtPosition(gear, Anchor::Center, {RX + 55.f, 30.f});
+    auto perfHint = CCLabelBMFont::create("More FPS, lighter particles", "chatFont.fnt");
+    perfHint->setScale(0.65f);
+    perfHint->setColor({255, 200, 200});
+    m_mainLayer->addChildAtPosition(perfHint, Anchor::Center, {RX, 6.f});
+
+    auto fx = spry::makeRedButton(spry::onoff("Menu Effects", spry::g_menuFx).c_str(), 150.f, this, menu_selector(SettingsPopup::onFx));
+    m_fxLabel = fx.label;
+    m_buttonMenu->addChildAtPosition(fx.item, Anchor::Center, {RX, -34.f});
 
     spry::bobAll(this);
     spry::bobNode(m_title);
     return true;
+}
+
+void SettingsPopup::onSounds(CCObject*) { ClickSoundsPopup::create()->show(); }
+
+void SettingsPopup::onPerf(CCObject*) {
+    spry::setPerfBoost(!spry::g_perfBoost);
+    m_perfLabel->setString(spry::onoff("Performance Boost", spry::g_perfBoost).c_str());
+    if (spry::g_perfBoost) {
+        spry::applyPerf();
+        Notification::create(fmt::format("Performance Boost on: {} FPS", spry::g_perfFps).c_str(), NotificationIcon::Success)->show();
+    } else {
+        Notification::create("Performance Boost off. Restart the game for your normal FPS limit.", NotificationIcon::Info)->show();
+    }
+}
+
+void SettingsPopup::onPerfGear(CCObject*) {
+    ValuePopup::create("FPS Limit", 30, 360, spry::g_perfFps, " FPS", [](int v) {
+        spry::setPerfFps(v);
+        spry::applyPerf();
+    })->show();
+}
+
+void SettingsPopup::onFx(CCObject*) {
+    spry::setMenuFx(!spry::g_menuFx);
+    m_fxLabel->setString(spry::onoff("Menu Effects", spry::g_menuFx).c_str());
 }
 
 void SettingsPopup::onKeystrokes(CCObject*) {
@@ -733,6 +843,323 @@ void ColorPopup::onPreset(CCObject* sender) {
 }
 
 void ColorPopup::onDone(CCObject*) { this->keyBackClicked(); }
+
+// ======================= LevelsPopup =======================
+
+LevelsPopup* LevelsPopup::create() {
+    auto ret = new LevelsPopup();
+    if (ret->init()) {
+        ret->autorelease();
+        return ret;
+    }
+    delete ret;
+    return nullptr;
+}
+
+bool LevelsPopup::init() {
+    if (!Popup::init(440.f, 300.f)) return false;
+    this->setTitle("Levels");
+    redStyle(m_title, m_bgSprite);
+
+    float const colX[2] = {-96.f, 100.f};
+    float const rowY[5] = {88.f, 50.f, 12.f, -26.f, -64.f};
+    for (int s = 0; s < 10; ++s) {
+        float x = colX[s / 5], y = rowY[s % 5];
+        auto b = spry::makeRedButton("", 150.f, this, menu_selector(LevelsPopup::onToggle));
+        b.item->setTag(s);
+        m_items[s] = b.item;
+        m_labels[s] = b.label;
+        m_bgs[s] = b.bg;
+        m_buttonMenu->addChildAtPosition(b.item, Anchor::Center, {x, y});
+
+        auto gear = CCMenuItemSpriteExtra::create(makeGearIcon(), nullptr, this, menu_selector(LevelsPopup::onGear));
+        gear->setTag(s);
+        m_gears[s] = gear;
+        m_buttonMenu->addChildAtPosition(gear, Anchor::Center, {x + 92.f, y});
+    }
+
+    auto prev = spry::makeRedButton("<", 34.f, this, menu_selector(LevelsPopup::onPage));
+    prev.item->setTag(-1);
+    m_buttonMenu->addChildAtPosition(prev.item, Anchor::Center, {-60.f, -110.f});
+    auto next = spry::makeRedButton(">", 34.f, this, menu_selector(LevelsPopup::onPage));
+    next.item->setTag(1);
+    m_buttonMenu->addChildAtPosition(next.item, Anchor::Center, {60.f, -110.f});
+    m_pageLabel = CCLabelBMFont::create("1/2", "bigFont.fnt");
+    m_pageLabel->setScale(0.4f);
+    m_buttonMenu->addChildAtPosition(m_pageLabel, Anchor::Center, {0.f, -110.f});
+
+    this->refresh();
+    spry::bobAll(this);
+    spry::bobNode(m_title);
+    return true;
+}
+
+void LevelsPopup::refresh() {
+    auto const& hacks = spry::levelHacks();
+    int total = static_cast<int>(hacks.size());
+    int pages = std::max(1, (total + 9) / 10);
+    m_page = std::clamp(m_page, 0, pages - 1);
+
+    for (int s = 0; s < 10; ++s) {
+        int idx = m_page * 10 + s;
+        bool has = idx < total;
+        m_items[s]->setVisible(has);
+        m_items[s]->setEnabled(has);
+        if (!has) {
+            m_gears[s]->setVisible(false);
+            m_gears[s]->setEnabled(false);
+            continue;
+        }
+        auto const& h = hacks[static_cast<size_t>(idx)];
+        bool on = *h.flag;
+        m_labels[s]->setString(fmt::format("{}: {}", h.label, on ? "ON" : "OFF").c_str());
+        m_labels[s]->limitLabelWidth(136.f, 0.42f, 0.12f);
+        m_bgs[s]->setColor(on ? spry::BRIGHT_RED : spry::OFF_GRAY);
+        bool gear = h.gear != 0;
+        m_gears[s]->setVisible(gear);
+        m_gears[s]->setEnabled(gear);
+    }
+    m_pageLabel->setString(fmt::format("{}/{}", m_page + 1, pages).c_str());
+}
+
+void LevelsPopup::onToggle(CCObject* sender) {
+    int idx = m_page * 10 + static_cast<CCNode*>(sender)->getTag();
+    auto const& hacks = spry::levelHacks();
+    if (idx < 0 || idx >= static_cast<int>(hacks.size())) return;
+    spry::setLevelHack(idx, !*hacks[static_cast<size_t>(idx)].flag);
+    this->refresh();
+}
+
+void LevelsPopup::onGear(CCObject* sender) {
+    int idx = m_page * 10 + static_cast<CCNode*>(sender)->getTag();
+    auto const& hacks = spry::levelHacks();
+    if (idx < 0 || idx >= static_cast<int>(hacks.size())) return;
+    int type = hacks[static_cast<size_t>(idx)].gear;
+    if (type == 1) {
+        ValuePopup::create("Kill At %", 1, 100, spry::g_killPercent, "%", [](int v) { spry::setKillPercent(v); })->show();
+    } else if (type == 2) {
+        ValuePopup::create("Clicks Per Second", 1, 60, spry::g_clickCps, " CPS", [](int v) { spry::setClickCps(v); })->show();
+    }
+}
+
+void LevelsPopup::onPage(CCObject* sender) {
+    m_page += static_cast<CCNode*>(sender)->getTag();
+    this->refresh();
+}
+
+// ======================= ValuePopup =======================
+
+ValuePopup* ValuePopup::create(std::string title, int mn, int mx, int val, std::string unit, std::function<void(int)> cb) {
+    auto ret = new ValuePopup();
+    if (ret->init(std::move(title), mn, mx, val, std::move(unit), std::move(cb))) {
+        ret->autorelease();
+        return ret;
+    }
+    delete ret;
+    return nullptr;
+}
+
+bool ValuePopup::init(std::string title, int mn, int mx, int val, std::string unit, std::function<void(int)> cb) {
+    if (!Popup::init(300.f, 210.f)) return false;
+    m_min = mn;
+    m_max = std::max(mn + 1, mx);
+    m_val = std::clamp(val, m_min, m_max);
+    m_unit = std::move(unit);
+    m_cb = std::move(cb);
+    this->setTitle(title.c_str());
+    redStyle(m_title, m_bgSprite);
+
+    m_lbl = CCLabelBMFont::create("", "bigFont.fnt");
+    m_lbl->setScale(0.7f);
+    m_mainLayer->addChildAtPosition(m_lbl, Anchor::Center, {0.f, 40.f});
+
+    m_setBar = addBar(m_mainLayer, {0.f, 8.f}, 220.f, [this](float f) {
+        m_val = m_min + static_cast<int>(std::round(f * static_cast<float>(m_max - m_min)));
+        this->apply(false);
+    });
+
+    auto minus = spry::makeRedButton("-", 50.f, this, menu_selector(ValuePopup::onStep));
+    minus.item->setTag(-1);
+    m_buttonMenu->addChildAtPosition(minus.item, Anchor::Center, {-60.f, -32.f});
+    auto plus = spry::makeRedButton("+", 50.f, this, menu_selector(ValuePopup::onStep));
+    plus.item->setTag(1);
+    m_buttonMenu->addChildAtPosition(plus.item, Anchor::Center, {60.f, -32.f});
+
+    auto done = spry::makeRedButton("Done", 110.f, this, menu_selector(ValuePopup::onDone), spry::BRIGHT_RED);
+    m_buttonMenu->addChildAtPosition(done.item, Anchor::Center, {0.f, -72.f});
+
+    this->apply(true);
+    spry::bobAll(this);
+    spry::bobNode(m_title);
+    return true;
+}
+
+void ValuePopup::apply(bool moveBar) {
+    m_lbl->setString(fmt::format("{}{}", m_val, m_unit).c_str());
+    if (moveBar) m_setBar(static_cast<float>(m_val - m_min) / static_cast<float>(m_max - m_min));
+    if (m_cb) m_cb(m_val);
+}
+
+void ValuePopup::onStep(CCObject* sender) {
+    m_val = std::clamp(m_val + static_cast<CCNode*>(sender)->getTag(), m_min, m_max);
+    this->apply(true);
+}
+
+void ValuePopup::onDone(CCObject*) { this->keyBackClicked(); }
+
+// ======================= ClickSoundsPopup =======================
+
+ClickSoundsPopup* ClickSoundsPopup::create() {
+    auto ret = new ClickSoundsPopup();
+    if (ret->init()) {
+        ret->autorelease();
+        return ret;
+    }
+    delete ret;
+    return nullptr;
+}
+
+bool ClickSoundsPopup::init() {
+    if (!Popup::init(380.f, 270.f)) return false;
+    this->setTitle("Custom Click Sounds");
+    redStyle(m_title, m_bgSprite);
+
+    char const* heads[2] = {"First Click Sound", "Release Click Sound"};
+    float y0[2] = {62.f, -26.f};
+    for (int s = 0; s < 2; ++s) {
+        auto head = CCLabelBMFont::create(heads[s], "bigFont.fnt");
+        head->setScale(0.5f);
+        m_mainLayer->addChildAtPosition(head, Anchor::Center, {0.f, y0[s] + 34.f});
+
+        m_name[s] = CCLabelBMFont::create("", "chatFont.fnt");
+        m_name[s]->setScale(0.8f);
+        m_mainLayer->addChildAtPosition(m_name[s], Anchor::Center, {0.f, y0[s] + 12.f});
+
+        auto pick = spry::makeRedButton("Choose File", 120.f, this, menu_selector(ClickSoundsPopup::onPick), spry::BRIGHT_RED);
+        pick.item->setTag(s);
+        m_buttonMenu->addChildAtPosition(pick.item, Anchor::Center, {-100.f, y0[s] - 18.f});
+        auto test = spry::makeRedButton("Test", 80.f, this, menu_selector(ClickSoundsPopup::onTest));
+        test.item->setTag(s);
+        m_buttonMenu->addChildAtPosition(test.item, Anchor::Center, {0.f, y0[s] - 18.f});
+        auto clr = spry::makeRedButton("Clear", 80.f, this, menu_selector(ClickSoundsPopup::onClear), spry::OFF_GRAY);
+        clr.item->setTag(s);
+        m_buttonMenu->addChildAtPosition(clr.item, Anchor::Center, {96.f, y0[s] - 18.f});
+    }
+
+    m_status = CCLabelBMFont::create("Works with .ogg .mp3 .wav .m4a .mp4", "chatFont.fnt");
+    m_status->setScale(0.75f);
+    m_status->setColor({255, 200, 200});
+    m_mainLayer->addChildAtPosition(m_status, Anchor::Center, {0.f, -92.f});
+    auto hint = CCLabelBMFont::create("The first sound plays when you press, the second when you let go", "chatFont.fnt");
+    hint->setScale(0.6f);
+    m_mainLayer->addChildAtPosition(hint, Anchor::Center, {0.f, -112.f});
+
+    this->refresh();
+    spry::bobAll(this);
+    spry::bobNode(m_title);
+    return true;
+}
+
+void ClickSoundsPopup::refresh() {
+    for (int s = 0; s < 2; ++s) {
+        std::string n = spry::sounds::fileName(s);
+        m_name[s]->setString(n.empty() ? "Nothing picked yet" : n.c_str());
+        m_name[s]->limitLabelWidth(330.f, 0.8f, 0.3f);
+        m_name[s]->setColor(n.empty() ? ccColor3B{200, 140, 140} : ccColor3B{255, 255, 255});
+    }
+}
+
+void ClickSoundsPopup::setStatus(std::string const& msg) {
+    m_status->setString(msg.c_str());
+    m_status->limitLabelWidth(350.f, 0.75f, 0.3f);
+}
+
+void ClickSoundsPopup::onPick(CCObject* sender) {
+    int slot = static_cast<CCNode*>(sender)->getTag();
+    Ref<ClickSoundsPopup> self(this);
+    spry::sounds::pick(slot, [self](std::string msg, bool) {
+        self->setStatus(msg);
+        self->refresh();
+    });
+}
+
+void ClickSoundsPopup::onTest(CCObject* sender) {
+    int slot = static_cast<CCNode*>(sender)->getTag();
+    if (!spry::sounds::has(slot)) { this->setStatus("Pick a sound first."); return; }
+    spry::sounds::play(slot);
+}
+
+void ClickSoundsPopup::onClear(CCObject* sender) {
+    spry::sounds::clear(static_cast<CCNode*>(sender)->getTag());
+    this->setStatus("Sound removed.");
+    this->refresh();
+}
+
+// ======================= LayoutPopup =======================
+
+LayoutPopup* LayoutPopup::create() {
+    auto ret = new LayoutPopup();
+    if (ret->init()) {
+        ret->autorelease();
+        return ret;
+    }
+    delete ret;
+    return nullptr;
+}
+
+bool LayoutPopup::init() {
+    if (!Popup::init(320.f, 230.f)) return false;
+    this->setTitle("Layout");
+    redStyle(m_title, m_bgSprite);
+
+    // gear + LDM box
+    m_mainLayer->addChildAtPosition(makeGearIcon(), Anchor::Center, {-110.f, 52.f});
+    auto ldm = CCMenuItemToggler::createWithStandardSprites(this, menu_selector(LayoutPopup::onLDM), 0.8f);
+    ldm->toggle(spry::g_levelLDM);
+    m_buttonMenu->addChildAtPosition(ldm, Anchor::Center, {-62.f, 52.f});
+    auto ldmLbl = CCLabelBMFont::create("LDM", "bigFont.fnt");
+    ldmLbl->setScale(0.5f);
+    ldmLbl->setAnchorPoint(CCPoint(0.f, 0.5f));
+    m_mainLayer->addChildAtPosition(ldmLbl, Anchor::Center, {-40.f, 52.f});
+
+    // Layout Mode box
+    auto lay = CCMenuItemToggler::createWithStandardSprites(this, menu_selector(LayoutPopup::onLayoutMode), 0.8f);
+    lay->toggle(spry::g_layoutMode);
+    m_buttonMenu->addChildAtPosition(lay, Anchor::Center, {-110.f, 6.f});
+    auto layLbl = CCLabelBMFont::create("Layout Mode", "bigFont.fnt");
+    layLbl->setScale(0.5f);
+    layLbl->setAnchorPoint(CCPoint(0.f, 0.5f));
+    m_mainLayer->addChildAtPosition(layLbl, Anchor::Center, {-88.f, 6.f});
+
+    auto hint1 = CCLabelBMFont::create("Layout Mode: only the layout is left -", "chatFont.fnt");
+    hint1->setScale(0.7f);
+    hint1->setColor({255, 200, 200});
+    m_mainLayer->addChildAtPosition(hint1, Anchor::Center, {0.f, -34.f});
+    auto hint2 = CCLabelBMFont::create("decoration hidden, saws stop, orbs don't pulse", "chatFont.fnt");
+    hint2->setScale(0.7f);
+    hint2->setColor({255, 200, 200});
+    m_mainLayer->addChildAtPosition(hint2, Anchor::Center, {0.f, -50.f});
+    auto hint3 = CCLabelBMFont::create("LDM is fully applied when you restart the level", "chatFont.fnt");
+    hint3->setScale(0.7f);
+    hint3->setColor({255, 255, 255});
+    m_mainLayer->addChildAtPosition(hint3, Anchor::Center, {0.f, -76.f});
+
+    spry::bobAll(this);
+    spry::bobNode(m_title);
+    return true;
+}
+
+void LayoutPopup::onLDM(CCObject* sender) {
+    bool on = !static_cast<CCMenuItemToggler*>(sender)->isToggled();    // the box flips after this runs
+    spry::setLevelLDM(on);
+    spry::levels::applyLDM(on);
+}
+
+void LayoutPopup::onLayoutMode(CCObject* sender) {
+    bool on = !static_cast<CCMenuItemToggler*>(sender)->isToggled();
+    spry::setLayoutMode(on);
+    spry::levels::applyLayoutMode();
+}
 
 // ======================= HacksPopup =======================
 

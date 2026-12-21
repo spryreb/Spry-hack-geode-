@@ -6,6 +6,7 @@
 #include "Common.hpp"
 #include "Popups.hpp"
 #include "Fab.hpp"
+#include "Levels.hpp"
 
 using namespace geode::prelude;
 
@@ -21,6 +22,7 @@ static CCMenu* makeCornerMenu(CCNode* parent, CCPoint pos, std::string const& id
 class $modify(SpryMenuLayer, MenuLayer) {
     bool init() {
         if (!MenuLayer::init()) return false;
+        spry::applyPerf();                          // Performance Boost (FPS) if it is switched on
         SpryFab::addTo(this);
         return true;
     }
@@ -50,6 +52,7 @@ class $modify(SpryLevelInfo, LevelInfoLayer) {
 
     bool init(GJGameLevel* level, bool challenge) {
         if (!LevelInfoLayer::init(level, challenge)) return false;
+        spry::levels::autoSong(level);                       // Auto Song Download
 
         auto menu = makeCornerMenu(this, {85.f, 110.f}, "spry-menu"_spr);
 
@@ -79,5 +82,14 @@ class $modify(SpryPause, PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
         SpryFab::addTo(this);
+
+        // Enable Layout Button: a Layout button next to the gear / options button
+        if (spry::g_lvLayoutBtn) {
+            auto win = CCDirector::sharedDirector()->getWinSize();
+            auto menu = makeCornerMenu(this, {win.width - 52.f, 82.f}, "spry-layout"_spr);
+            auto btn = spry::makeRedButton("Layout", 84.f, this, menu_selector(SpryPause::onLayout));
+            menu->addChild(btn.item);
+        }
     }
+    void onLayout(CCObject*) { LayoutPopup::create()->show(); }
 };

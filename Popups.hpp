@@ -6,7 +6,21 @@
 #include "Decorator.hpp"
 
 // ---------- Main red "Spry Hacks" menu ----------
-class SpryMenu : public Popup {
+// Base of all the Spry menus: every one gets a random enter effect when it opens and a random exit effect
+// (buttons fly out, spin, fall, sometimes explode) when it closes.
+class SpryPopup : public Popup {
+protected:
+    bool m_closing = false;
+    bool m_customEnter = false;       // true = the menu plays its own enter animation, skip the random one
+    void onCloseFx(CCObject*);        // the X button
+    void finishClose();               // after the exit effect
+
+public:
+    void show() override;
+    void keyBackClicked() override;   // back key / X / Done: play the exit effect, then really close
+};
+
+class SpryMenu : public SpryPopup {
 protected:
     std::vector<CCLayerColor*> m_layers;       // the panel pieces (for transparency)
     std::vector<CCScale9Sprite*> m_btnBgs;     // button backgrounds (for transparency)
@@ -20,6 +34,7 @@ protected:
     void onFrameCounter(CCObject*);
     void onSettings(CCObject*);
     void onCreator(CCObject*);
+    void onLevels(CCObject*);
     void onCloseX(CCObject*);
 
 public:
@@ -30,17 +45,23 @@ public:
 };
 
 // ---------- Settings: menu transparency, keystrokes on/off, key square positions ----------
-class SettingsPopup : public Popup {
+class SettingsPopup : public SpryPopup {
 protected:
     CCLabelBMFont* m_opLabel = nullptr;
     CCLayerColor* m_barFill = nullptr;
     CCLayerColor* m_thumb = nullptr;
     CCLabelBMFont* m_ksLabel = nullptr;
+    CCLabelBMFont* m_perfLabel = nullptr;
+    CCLabelBMFont* m_fxLabel = nullptr;
     CCNode* m_keys[2] = {nullptr, nullptr};
     int m_drag = -1;
 
     bool init();
     void onKeystrokes(CCObject*);
+    void onSounds(CCObject*);
+    void onPerf(CCObject*);
+    void onPerfGear(CCObject*);
+    void onFx(CCObject*);
     void setTransparency(int t);               // 0 (solid) .. 90 (very see-through)
 
 public:
@@ -48,7 +69,7 @@ public:
 };
 
 // ---------- Hacks: noclip + speedhack ----------
-class HacksPopup : public Popup {
+class HacksPopup : public SpryPopup {
 protected:
     CCLabelBMFont* m_noclipLabel = nullptr;
     CCLabelBMFont* m_speedLabel = nullptr;
@@ -66,7 +87,7 @@ public:
 };
 
 // ---------- Creator: level editor hacks ----------
-class CreatorPopup : public Popup {
+class CreatorPopup : public SpryPopup {
 protected:
     CCLabelBMFont* m_verifyLabel = nullptr;
     CCLabelBMFont* m_zoomLabel = nullptr;
@@ -81,8 +102,74 @@ public:
     static CreatorPopup* create();
 };
 
+// ---------- Levels: all the level hacks (10 per page) ----------
+class LevelsPopup : public SpryPopup {
+protected:
+    int m_page = 0;
+    CCMenuItemSpriteExtra* m_items[10] = {};
+    CCMenuItemSpriteExtra* m_gears[10] = {};
+    CCLabelBMFont* m_labels[10] = {};
+    CCScale9Sprite* m_bgs[10] = {};
+    CCLabelBMFont* m_pageLabel = nullptr;
+
+    bool init();
+    void refresh();
+    void onToggle(CCObject*);
+    void onGear(CCObject*);
+    void onPage(CCObject*);
+
+public:
+    static LevelsPopup* create();
+};
+
+// ---------- A number you set with a bar (kill percent, clicks per second) ----------
+class ValuePopup : public SpryPopup {
+protected:
+    int m_min = 0, m_max = 100, m_val = 0;
+    std::string m_unit;
+    std::function<void(int)> m_cb;
+    CCLabelBMFont* m_lbl = nullptr;
+    std::function<void(float)> m_setBar;
+
+    bool init(std::string title, int mn, int mx, int val, std::string unit, std::function<void(int)> cb);
+    void apply(bool moveBar);
+    void onStep(CCObject*);
+    void onDone(CCObject*);
+
+public:
+    static ValuePopup* create(std::string title, int mn, int mx, int val, std::string unit, std::function<void(int)> cb);
+};
+
+// ---------- Custom click sounds: one for pressing, one for letting go ----------
+class ClickSoundsPopup : public SpryPopup {
+protected:
+    CCLabelBMFont* m_name[2] = {nullptr, nullptr};
+    CCLabelBMFont* m_status = nullptr;
+
+    bool init();
+    void refresh();
+    void setStatus(std::string const& msg);
+    void onPick(CCObject*);
+    void onTest(CCObject*);
+    void onClear(CCObject*);
+
+public:
+    static ClickSoundsPopup* create();
+};
+
+// ---------- Layout panel (opened from the pause menu) ----------
+class LayoutPopup : public SpryPopup {
+protected:
+    bool init();
+    void onLDM(CCObject*);
+    void onLayoutMode(CCObject*);
+
+public:
+    static LayoutPopup* create();
+};
+
 // ---------- Pick any colour (red / green / blue bars + presets) ----------
-class ColorPopup : public Popup {
+class ColorPopup : public SpryPopup {
 protected:
     ccColor3B m_col{0, 0, 0};
     std::function<void(ccColor3B)> m_cb;
@@ -102,7 +189,7 @@ public:
 };
 
 // ---------- Bot: record / done / play ----------
-class BotPopup : public Popup {
+class BotPopup : public SpryPopup {
 protected:
     // left: the list of replays (4 per page)
     CCLabelBMFont* m_listHead = nullptr;
@@ -137,7 +224,7 @@ public:
 };
 
 // ---------- Cosmic: no particles, rainbow icons, button opacity ----------
-class CosmicPopup : public Popup {
+class CosmicPopup : public SpryPopup {
 protected:
     CCLabelBMFont* m_partLabel = nullptr;
     CCLabelBMFont* m_rainbowLabel = nullptr;
@@ -152,7 +239,7 @@ public:
 };
 
 // ---------- Frame counter: on/off + place ding circles on rows ----------
-class FrameCounterPopup : public Popup {
+class FrameCounterPopup : public SpryPopup {
 protected:
     CCLabelBMFont* m_onLabel = nullptr;
     CCDrawNode* m_dots[7] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
@@ -166,7 +253,7 @@ public:
 };
 
 // ---------- Player cosmetics: custom PNG icons ----------
-class PlayerCosmeticsPopup : public Popup {
+class PlayerCosmeticsPopup : public SpryPopup {
 protected:
     int m_cat = -1;                              // the picked key (0..7 = your icon, 8..15 = second icon)
     bool m_open = false;
@@ -201,7 +288,7 @@ public:
 };
 
 // ---------- Edit a custom PNG: scale, crop, layer, with the hitbox shown ----------
-class CosmeticEditPopup : public Popup {
+class CosmeticEditPopup : public SpryPopup {
 protected:
     int m_cat = 0;
     Ref<PlayerCosmeticsPopup> m_parent;
@@ -227,7 +314,7 @@ public:
 };
 
 // ---------- Auto Decorate picker ----------
-class AutoDecoratePopup : public Popup {
+class AutoDecoratePopup : public SpryPopup {
 protected:
     int m_index = 0;
     spry::Style m_style = spry::Style::Neon;
