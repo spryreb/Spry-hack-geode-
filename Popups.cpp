@@ -23,6 +23,17 @@ void SpryPopup::show() {
         m_closeBtn->setVisible(false);
     }
     if (spry::g_menuFx && !m_customEnter) spry::fx::playEnter(m_mainLayer, m_buttonMenu, m_bgSprite);
+
+    // safety: the buttons can always be tapped, also right after the effect
+    if (m_buttonMenu) m_buttonMenu->setEnabled(true);
+    m_mainLayer->runAction(CCSequence::create(
+        CCDelayTime::create(1.2f),
+        CCCallFunc::create(this, callfunc_selector(SpryPopup::unlockMenu)),
+        nullptr));
+}
+
+void SpryPopup::unlockMenu() {
+    if (!m_closing && m_buttonMenu) m_buttonMenu->setEnabled(true);
 }
 
 void SpryPopup::onCloseFx(CCObject*) { this->keyBackClicked(); }
@@ -164,8 +175,8 @@ namespace {
 
     ccColor3B const FRAME_DARK   {71, 0, 1};
     ccColor3B const LINE_RED     {147, 10, 10};
-    ccColor3B const BTN_FILL     {152, 0, 0};
-    ccColor3B const BTN_TEXT     {206, 0, 0};
+    ccColor3B const BTN_FILL     {200, 25, 25};      // bright red buttons in the main menu
+    ccColor3B const BTN_TEXT     {255, 235, 235};
 
     CCNodeRGBA* buildSpryPanel() {
         auto panel = CCNodeRGBA::create();

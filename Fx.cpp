@@ -75,6 +75,40 @@ namespace {
         auto s = n->getContentSize();
         return CCPoint(s.width / 2.f, s.height / 2.f);
     }
+
+    // When the enter effect is over this puts every button exactly where it belongs (position, size, angle),
+    // so a button can never stay stuck off-screen or at size 0 (where it can't be tapped).
+    class FxFinal : public CCNode {
+    public:
+        struct Item {
+            Ref<CCNode> node;
+            CCPoint pos;
+            float scale;
+            float rot;
+        };
+        std::vector<Item> items;
+
+        static FxFinal* create() {
+            auto ret = new FxFinal();
+            if (ret->init()) {
+                ret->autorelease();
+                return ret;
+            }
+            delete ret;
+            return nullptr;
+        }
+
+        void apply(float) {
+            for (auto& it : items) {
+                if (!it.node || !it.node->getParent()) continue;
+                CCPoint p = it.node->getPosition();
+                if (std::abs(p.x - it.pos.x) > 4.f || std::abs(p.y - it.pos.y) > 4.f) it.node->setPosition(it.pos);
+                if (std::abs(it.node->getScale() - it.scale) > 0.01f) it.node->setScale(it.scale);
+                if (std::abs(it.node->getRotation() - it.rot) > 0.5f) it.node->setRotation(it.rot);
+            }
+            this->removeFromParent();
+        }
+    };
 }
 
 namespace spry::fx {
@@ -87,10 +121,12 @@ void playEnter(CCNode* main, CCNode* menu, CCNode* bg) {
     collect(main, menu, bg, pieces, backs);
     std::shuffle(pieces.begin(), pieces.end(), rng());
     int fx = rndi(0, 7);
+    auto fin = FxFinal::create();
 
     // the panel grows in
     for (auto b : backs) {
         float s0 = b->getScale();
+        if (fin) fin->items.push_back(FxFinal::Item{Ref<CCNode>(b), b->getPosition(), s0, b->getRotation()});
         b->setScale(s0 * 0.7f);
         b->runAction(CCEaseBackOut::create(CCScaleTo::create(0.45f, s0)));
     }
@@ -104,6 +140,7 @@ void playEnter(CCNode* main, CCNode* menu, CCNode* bg) {
         float r0 = p->getRotation();
         float d = std::min(0.02f * static_cast<float>(i), 0.25f) + rnd(0.f, 0.04f);
         auto wait = CCDelayTime::create(d);
+        if (fin) fin->items.push_back(FxFinal::Item{Ref<CCNode>(p), end, s0, r0});
 
         switch (fx) {
             case 0: {   // fly in from a random side
@@ -166,6 +203,11 @@ void playEnter(CCNode* main, CCNode* menu, CCNode* bg) {
                 break;
             }
         }
+    }
+
+    if (fin) {                                   // put everything in its exact final place once the effect is done
+        main->addChild(fin);
+        fin->scheduleOnce(schedule_selector(FxFinal::apply), 1.1f);
     }
 }
 

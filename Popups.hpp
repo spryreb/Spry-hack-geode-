@@ -14,6 +14,7 @@ protected:
     bool m_customEnter = false;       // true = the menu plays its own enter animation, skip the random one
     void onCloseFx(CCObject*);        // the X button
     void finishClose();               // after the exit effect
+    void unlockMenu();                // makes sure the buttons can be tapped
 
 public:
     void show() override;
