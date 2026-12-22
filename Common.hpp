@@ -10,7 +10,7 @@ namespace spry {
     inline constexpr ccColor3B RED        {200, 30, 30};
     inline constexpr ccColor3B BRIGHT_RED {255, 70, 70};
     inline constexpr ccColor3B PANEL_RED  {120, 15, 15};
-    inline constexpr ccColor3B OFF_GRAY   {80, 40, 40};
+    inline constexpr ccColor3B OFF_GRAY   {165, 22, 22};     // "off" buttons are still clearly red
 
     // hollow ring (used for the "ding" circles on the frame counter)
     inline void drawRing(CCDrawNode* n, float radius, float width, ccColor4F color) {
