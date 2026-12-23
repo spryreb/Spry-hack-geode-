@@ -1,5 +1,6 @@
 #pragma once
 #include "Common.hpp"
+#include <Geode/ui/TextInput.hpp>
 #include "Cosmetics.hpp"
 #include <functional>
 #include <vector>
@@ -14,6 +15,7 @@ protected:
     bool m_customEnter = false;       // true = the menu plays its own enter animation, skip the random one
     void onCloseFx(CCObject*);        // the X button
     void finishClose();               // after the exit effect
+    void finishCloseTick(float);
     void unlockMenu();                // makes sure the buttons can be tapped
 
 public:
@@ -222,6 +224,21 @@ protected:
 
 public:
     static BotPopup* create();
+    void notify(std::string const& msg) { this->setStatus(msg); }     // used by the name box
+};
+
+// ---------- "Name Your Replay": shown when you press Record ----------
+class RecordNamePopup : public SpryPopup {
+protected:
+    Ref<BotPopup> m_parent;
+    TextInput* m_input = nullptr;
+
+    bool init(BotPopup* parent);
+    void onStart(CCObject*);
+
+public:
+    static RecordNamePopup* create(BotPopup* parent);
+    void confirm();                     // Enter key or the button
 };
 
 // ---------- Cosmic: no particles, rainbow icons, button opacity ----------

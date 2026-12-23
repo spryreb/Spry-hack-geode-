@@ -8,7 +8,7 @@
 	},
 	"id": "spry.spry-hacks",
 	"name": "Spry Hacks",
-	"version": "v1.7.0",
+	"version": "v1.7.1",
 	"developer": "Spryrebyt",
 	"description": "Red-themed hack menu: Hacks (noclip, speedhack), Bot (record and replay), Cosmic, Player Cosmetics (custom PNG icons), Frame Counter, and Auto Decorate that follows your blocks.",
 	"tags": ["utility", "editor"]

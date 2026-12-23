@@ -15,11 +15,13 @@ void SpryPopup::show() {
     Popup::show();
     // The stock X is a geode::Button (no way to change what it does), so a normal GD close button takes its
     // place: it plays the exit effect and then closes. (The main Spry menu hides the stock X and has its own.)
-    if (m_closeBtn && m_closeBtn->isVisible() && m_closeBtn->getParent()) {
+    // The new X goes INTO the button menu (only a menu receives taps), at the exact spot of the stock X.
+    if (m_closeBtn && m_closeBtn->isVisible() && m_closeBtn->getParent() && m_buttonMenu) {
         auto spr = CCSprite::createWithSpriteFrameName("GJ_closeBtn_001.png");
         auto btn = CCMenuItemSpriteExtra::create(spr, nullptr, this, menu_selector(SpryPopup::onCloseFx));
-        btn->setPosition(m_closeBtn->getPosition());
-        m_closeBtn->getParent()->addChild(btn);
+        CCPoint world = m_closeBtn->getParent()->convertToWorldSpace(m_closeBtn->getPosition());
+        btn->setPosition(m_buttonMenu->convertToNodeSpace(world));
+        m_buttonMenu->addChild(btn, 100);
         m_closeBtn->setVisible(false);
     }
     if (spry::g_menuFx && !m_customEnter) spry::fx::playEnter(m_mainLayer, m_buttonMenu, m_bgSprite);
@@ -47,13 +49,20 @@ void SpryPopup::keyBackClicked() {
     m_closing = true;
     if (m_buttonMenu) m_buttonMenu->setEnabled(false);   // no more taps while it blows up
     float t = spry::fx::playExit(m_mainLayer, m_buttonMenu, m_bgSprite);
-    m_mainLayer->runAction(CCSequence::create(
-        CCDelayTime::create(t),
-        CCCallFunc::create(this, callfunc_selector(SpryPopup::finishClose)),
-        nullptr));
+    this->scheduleOnce(schedule_selector(SpryPopup::finishCloseTick), t);
 }
 
-void SpryPopup::finishClose() { Popup::keyBackClicked(); }
+void SpryPopup::finishCloseTick(float) { this->finishClose(); }
+
+void SpryPopup::finishClose() {
+    Ref<SpryPopup> self(this);                       // keeps it alive for the checks below
+    Popup::keyBackClicked();
+    if (self->getParent()) {                         // still there? remove it ourselves so it always closes
+        self->setKeypadEnabled(false);
+        self->setTouchEnabled(false);
+        self->removeFromParentAndCleanup(true);
+    }
+}
 
 // Menu entry animation (based on your video): the red panel flips in tilted and settles flat,
 // the title fades in, then the buttons come in one by one: left ones pop, right ones slide in from the right.
@@ -561,7 +570,7 @@ void SettingsPopup::setTransparency(int t) {
 }
 
 bool SettingsPopup::init() {
-    if (!Popup::init(480.f, 330.f)) return false;
+    if (!Popup::init(480.f, 300.f)) return false;      // fits on the screen (the old 330 was cut off)
     this->setTitle("Settings");
     redStyle(m_title, m_bgSprite);
 
@@ -1440,10 +1449,77 @@ void BotPopup::onPage(CCObject* sender) {
     this->refresh();
 }
 
-void BotPopup::onRecord(CCObject*) { this->setStatus(spry::bot::armRecord()); }
+void BotPopup::onRecord(CCObject*) { RecordNamePopup::create(this)->show(); }
 void BotPopup::onDone(CCObject*)   { this->setStatus(spry::bot::done()); }
 void BotPopup::onPlay(CCObject*)   { this->setStatus(spry::bot::armPlay()); }
 void BotPopup::onDelete(CCObject*) { this->setStatus(spry::bot::remove(spry::bot::selected())); }
+
+// ======================= RecordNamePopup =======================
+
+namespace {
+    // Enter key: used only if this version of the text box has an "enter" callback
+    template <class I, class P> void hookEnter(I* in, P* popup) {
+        if constexpr (requires { in->setEnterCallback([popup](std::string const&) { popup->confirm(); }); }) {
+            in->setEnterCallback([popup](std::string const&) { popup->confirm(); });
+        }
+    }
+}
+
+RecordNamePopup* RecordNamePopup::create(BotPopup* parent) {
+    auto ret = new RecordNamePopup();
+    if (ret->init(parent)) {
+        ret->autorelease();
+        return ret;
+    }
+    delete ret;
+    return nullptr;
+}
+
+bool RecordNamePopup::init(BotPopup* parent) {
+    if (!Popup::init(360.f, 210.f)) return false;
+    m_parent = parent;
+    this->setTitle("Name Your Replay");
+    redStyle(m_title, m_bgSprite);
+
+    auto hint = CCLabelBMFont::create("This bar shows the level's name. Change it if you like.", "chatFont.fnt");
+    hint->setScale(0.7f);
+    hint->setColor({255, 200, 200});
+    m_mainLayer->addChildAtPosition(hint, Anchor::Center, {0.f, 52.f});
+
+    m_input = TextInput::create(290.f, "Level name", "bigFont.fnt");
+    m_input->setMaxCharCount(40);
+    std::string pre;                                           // the level you are in right now, if any
+    if (auto pl = PlayLayer::get()) {
+        if (pl->m_level) pre = std::string(pl->m_level->m_levelName);
+    }
+    if (pre.empty()) pre = spry::bot::lastLevelName();       // otherwise the last level you played
+    m_input->setString(pre, false);
+    m_mainLayer->addChildAtPosition(m_input, Anchor::Center, {0.f, 16.f});
+    hookEnter(m_input, this);
+
+    auto start = spry::makeRedButton("Start Recording", 230.f, this, menu_selector(RecordNamePopup::onStart), spry::BRIGHT_RED);
+    m_buttonMenu->addChildAtPosition(start.item, Anchor::Center, {0.f, -32.f});
+
+    auto hint2 = CCLabelBMFont::create("Press Enter or the button. Empty = the level's own name.", "chatFont.fnt");
+    hint2->setScale(0.65f);
+    m_mainLayer->addChildAtPosition(hint2, Anchor::Center, {0.f, -66.f});
+
+    spry::bobAll(this);
+    spry::bobNode(m_title);
+    return true;
+}
+
+void RecordNamePopup::onStart(CCObject*) { this->confirm(); }
+
+void RecordNamePopup::confirm() {
+    if (m_closing) return;
+    std::string name = m_input ? m_input->getString() : "";
+    while (!name.empty() && name.front() == ' ') name.erase(name.begin());      // trim the spaces
+    while (!name.empty() && name.back() == ' ') name.pop_back();
+    std::string msg = spry::bot::armRecord(name);
+    if (m_parent) m_parent->notify(msg);
+    this->keyBackClicked();
+}
 
 // ======================= CosmicPopup =======================
 
