@@ -1,3 +1,10 @@
+# v1.7.1
+- Close buttons (the green X) work again and still play the exit effect
+- Record asks for a name first: the bar is filled with the level name, you can edit it and press Enter
+- Settings window fits the screen- Layout Mode checkbox in GD's level options window (under Low Detail Mode / Enable CBS) - shows while "Enable Layout Button" is on in the Levels tab
+- Layout Mode: default background, no decoration objects (no-hitbox objects), no effect triggers (colour, pulse, alpha, shake, bg effects, camera effects), hidden objects are shown
+- All buttons red, safer clicking
+
 # v1.7.0
 - Menus: random enter and exit effects (buttons fly, spin, drop, burst, implode and sometimes explode), can be switched off in Settings
 - Bot: can't be killed while it plays (no spikes, no walls) and is put back on the recorded line at every physics step (the line is now saved every 2 steps, in its own file)

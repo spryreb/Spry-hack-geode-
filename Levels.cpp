@@ -4,6 +4,9 @@
 #include "Levels.hpp"
 #include "Bot.hpp"
 #include <algorithm>
+#include <cmath>
+#include <functional>
+#include <string>
 #include <vector>
 
 using namespace geode::prelude;
@@ -108,14 +111,58 @@ namespace {
         return std::find(std::begin(ids), std::end(ids), id) != std::end(ids);
     }
 
+    // Effect triggers that Layout Mode removes: colour, pulse, alpha, shake, background effects, particles,
+    // camera effects, gradient. (Gameplay triggers like move / rotate / toggle / spawn stay, so layouts still work.)
+    bool isEffectTrigger(int id) {
+        static int const ids[] = {29, 30, 104, 105, 221, 717, 718, 743, 899, 900,      // colour triggers
+                                  1006, 1007, 1520, 1585, 1818, 1819, 2065,              // pulse, alpha, shake, animate, bg effect, particle
+                                  1913, 1916, 2015, 2062, 2068, 2903};                   // camera effects, gradient
+        return std::find(std::begin(ids), std::end(ids), id) != std::end(ids);
+    }
+
+    // Layout Mode: objects with no hitbox (decoration) and effect triggers are never put in the level
+    template <class O> bool layoutDrops(O* o) {
+        if (!o) return false;
+        if (o->m_objectType == GameObjectType::Decoration) return true;
+        return isEffectTrigger(o->m_objectID);
+    }
+
+    // Layout Mode: objects that were set to "hidden" are shown (every name is probed)
+    template <class O> void revealHidden(O* o) {
+        if constexpr (requires { o->m_isHide = false; }) o->m_isHide = false;
+        if constexpr (requires { o->m_isHidden = false; }) o->m_isHidden = false;
+        if constexpr (requires { o->m_hide = false; }) o->m_hide = false;
+    }
+
+    // Layout Mode: the default background (background 1), no middleground
+    template <class L> void layoutBackground(L* pl) {
+        if constexpr (requires { pl->createBackground(1); }) pl->createBackground(1);
+        if constexpr (requires { pl->m_middleground->setVisible(false); }) {
+            if (pl->m_middleground) pl->m_middleground->setVisible(false);
+        }
+    }
+
+    // Layout Mode, object by object:
+    //  - decoration and objects without a hitbox are hidden (only the layout is left)
+    //  - objects the creator hid become visible
+    //  - saws stop spinning, orbs stop pulsing to the music
     template <class O> void layoutify(O* o, bool on) {
         if (!o) return;
-        // decoration: only the gameplay objects stay
-        if (o->m_objectType == GameObjectType::Decoration) {
-            if (on) o->setVisible(false);
+        bool noHitbox = (o->m_objectType == GameObjectType::Decoration);
+        if constexpr (requires { static_cast<bool>(o->m_isNoTouch); }) {
+            if (o->m_isNoTouch) noHitbox = true;
+        }
+        if (noHitbox) {
+            o->setVisible(!on);
             return;
         }
         if (!on) return;
+
+        // hidden gameplay objects appear
+        if constexpr (requires { o->m_isHide = false; }) {
+            if (o->m_isHide) { o->m_isHide = false; o->setVisible(true); o->setOpacity(255); }
+        }
+
         int id = o->m_objectID;
         if (isSaw(id)) {                       // saws don't move
             o->stopAllActions();
@@ -127,6 +174,7 @@ namespace {
             if constexpr (requires { o->m_hasAudioScale = false; }) o->m_hasAudioScale = false;
         }
     }
+
     template <class L> void layoutPass(L* pl, bool on) {
         if constexpr (requires { pl->m_objects; }) {
             auto arr = pl->m_objects;
@@ -191,7 +239,10 @@ void afterInit(PlayLayer* pl) {
     s_exHave = false; s_exApplied = false; s_exAcc = 0.f; s_exLastProgress = 0;
 
     if (g_lvForcePlat || g_lvAllPlatformer) forcePlatformer(pl, g_lvAllPlatformer);
-    if (g_layoutMode) layoutPass(pl, true);
+    if (g_layoutMode) {
+        layoutPass(pl, true);
+        layoutBackground(pl);                  // default background
+    }
 
     if (g_lvCheatDot) {                                           // Cheat Indicator: a dot, green = clean, red = cheating
         auto win = CCDirector::sharedDirector()->getWinSize();
@@ -405,6 +456,13 @@ void applyLDM(bool on) {
 
 // ---------- Can Pause During Complete ----------
 class $modify(SpryLevelsPlay, PlayLayer) {
+    // Layout Mode: no decoration and no effect triggers get into the level at all; hidden objects are shown
+    void addObject(GameObject* obj) {
+        if (spry::g_layoutMode && obj && layoutDrops(obj)) return;
+        PlayLayer::addObject(obj);
+        if (spry::g_layoutMode && obj) revealHidden(obj);
+    }
+
     void pauseGame(bool unfocused) {
         bool was = hasCompleted(this);
         if (spry::g_lvPauseComplete && was) setCompleted(this, false);     // the game thinks the level isn't finished

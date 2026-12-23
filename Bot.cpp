@@ -22,6 +22,8 @@ namespace {
     int  g_sel = 0;
     int  g_nextId = 1;
 
+    std::string g_pendingName;               // the name typed in the "Name Your Replay" box
+
     Data g_cache;                            // last replay read for the preview
     int  g_cacheId = 0;
 
@@ -171,7 +173,8 @@ namespace {
         Meta m;
         m.id = g_nextId++;
         m.levelName = d.levelName;
-        m.name = fmt::format("{} #{}", d.levelName.empty() ? std::string("Replay") : d.levelName, m.id);
+        if (!d.customName.empty()) m.name = d.customName;              // the name the user typed
+        else m.name = fmt::format("{} #{}", d.levelName.empty() ? std::string("Replay") : d.levelName, m.id);
         m.clicks = clicks(d);
         m.frames = d.lastFrame;
         std::string text = serialize(d);
@@ -235,10 +238,13 @@ Mode mode() { return g_mode; }
 bool injecting() { return g_inject; }
 void setInjecting(bool v) { g_inject = v; }
 
-std::string armRecord() {
+std::string armRecord(std::string const& name) {
     g_cur = Data{};
+    g_pendingName = name;
+    g_cur.customName = name;
     g_mode = Mode::Recording;
-    return "Recording armed. Now play a level!";
+    if (name.empty()) return "Recording armed. Now play a level!";
+    return fmt::format("Recording '{}'. Now play a level!", name);
 }
 
 std::string done() {
@@ -250,6 +256,7 @@ std::string done() {
         bool hasLine = g_cur.path.size() >= 2;
         int id = addReplay(g_cur);
         g_cur = Data{};
+        g_pendingName.clear();
         auto m = metaOf(id);
         return fmt::format("Saved '{}' ({} clicks{}).", m ? m->name : std::string("replay"), n, hasLine ? ", line recorded" : "");
     }
@@ -334,12 +341,18 @@ std::string details() {
     return fmt::format("Level: {}\nClicks: {}\nLength: {} frames (~{:.1f}s)", m->levelName, m->clicks, m->frames, m->frames / 240.f);
 }
 
+std::string lastLevelName() {
+    return Mod::get()->getSavedValue<std::string>("last-level-name", "");
+}
+
 void onLevelStart(GJGameLevel* level) {
     if (!level) return;
+    Mod::get()->setSavedValue<std::string>("last-level-name", std::string(level->m_levelName));
     if (g_mode == Mode::Recording) {
         g_cur = Data{};
         g_cur.levelKey = keyFor(level);
         g_cur.levelName = std::string(level->m_levelName);
+        g_cur.customName = g_pendingName;
     } else if (g_mode == Mode::Playing) {
         if (g_play.levelKey == keyFor(level)) {
             g_idx = 0;

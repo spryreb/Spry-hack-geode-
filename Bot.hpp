@@ -27,6 +27,7 @@ namespace spry::bot {
         std::vector<Input> inputs;
         std::vector<PathPoint> path;
         int lastFrame = 0;
+        std::string customName;   // the name the user typed before pressing Record ("" = use the level name)
     };
 
     // one entry of the replay list
@@ -41,7 +42,7 @@ namespace spry::bot {
     Mode mode();
 
     // ----- menu actions (return a status message) -----
-    std::string armRecord();   // next level you play gets recorded
+    std::string armRecord(std::string const& name = "");   // next level you play gets recorded (with this name)
     std::string done();        // stop recording (saves it as a new replay) / stop playback
     std::string armPlay();     // next level you open replays the SELECTED replay
 
@@ -58,6 +59,7 @@ namespace spry::bot {
 
     // ----- used by the game hooks -----
     void onLevelStart(GJGameLevel* level);
+    std::string lastLevelName();                 // the last level you opened (pre-fills the replay name)
     void onReset(int frame);
     void recordButton(int frame, bool down, int button, bool p1, int tick);
     void recordPos(int frame, float x, float y);   // called every frame while recording (player 1)
